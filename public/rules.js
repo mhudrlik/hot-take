@@ -2,6 +2,42 @@
 
 // Single source for the rules text, shared by the in-game pop-over and /rules.
 window.HotTakeRules = {
+  /** The Balderdash companion: players bring the physical game; the app handles slips, voting and the maths. */
+  balderdash() {
+    return `
+      <h3>What you need</h3>
+      <p>Your Balderdash box (the cards and the board) and 3 or more phones. The app replaces the paper slips and the
+         voting, and tells everyone how far to move. Scores are kept on your board.</p>
+      <h3>Each round</h3>
+      <ol>
+        <li>One player is the <strong>Dasher</strong>. The Dasher role passes down the turn order each round (the host sets
+            the order in the lobby).</li>
+        <li>The Dasher draws a card, picks its category (Weird Words, Peculiar People, Incredible Initials, Marvelous Movies
+            or Laughable Laws) and types in the item and the real answer. Only the Dasher can see the real answer.</li>
+        <li>Everyone else writes a fake answer that sounds real. You can change it until the Dasher moves on.</li>
+        <li>The Dasher checks the answers. Any that say the same thing as the real answer score 3 and aren't read out.
+            Names stay hidden.</li>
+        <li>The Dasher reads all the answers aloud, the real one mixed in, in the order shown. Everyone else votes on their
+            phone for the one they think is real. You can't vote for your own.</li>
+        <li>The reveal shows the real answer, who wrote each fake, who voted for what, and how far everyone moves.</li>
+      </ol>
+      <h3>Moving on the board</h3>
+      <ul>
+        <li><strong>2 spaces</strong> for voting for the real answer.</li>
+        <li><strong>1 space</strong> for each player who votes for your fake answer.</li>
+        <li><strong>3 spaces</strong> if your answer matched the real one.</li>
+        <li><strong>3 spaces</strong> for the Dasher if nobody votes for the real answer.</li>
+      </ul>
+      <p>Play until someone reaches the end of the board, just like the box says.</p>
+      <h3>Fine print</h3>
+      <ul>
+        <li>If a phone drops, the round doesn't wait for it. The Dasher can close writing early or reveal without the last vote.</li>
+        <li>If the Dasher disappears, the host can skip the round from the ☰ menu. Nobody moves.</li>
+        <li>Balderdash is a trademark of Mattel. This companion is a fan-made helper, not affiliated with Mattel, and
+            includes no Balderdash cards.</li>
+      </ul>`;
+  },
+
   html({ pointsToWin = 7, handSize = 7 } = {}) {
     return `
       <h3>Setup</h3>

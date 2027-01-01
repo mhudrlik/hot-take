@@ -5,6 +5,7 @@ const { randomUUID } = require('crypto');
 const MIN_PLAYERS = 3;
 const MAX_PLAYERS = 12;
 const DISPLAY_HISTORY = 50; // finished rounds sent to TV/scoreboard displays
+const MODES = ['hottake', 'balderdash']; // Hot Take, or the Balderdash companion (server/balderdash.js)
 const MAX_NAME_LENGTH = 16;
 const SETTING_LIMITS = {
   handSize: { min: 5, max: 12, default: 7 },
@@ -115,6 +116,9 @@ class Room {
     this.history = []; // finished rounds this game, oldest first
     this.winnerId = null;
     this.notice = null;
+    this.mode = 'hottake';
+    this.bd = null; // Balderdash companion round state
+    this.bdHistory = [];
     this.touch();
   }
 
@@ -199,7 +203,7 @@ class Room {
     if (!this.hostId) this.hostId = player.id;
 
     // Late joiners are dealt in and can play from the current round.
-    if (this.phase !== 'lobby' && this.phase !== 'gameOver') this.fillHand(player);
+    if (this.mode === 'hottake' && this.phase !== 'lobby' && this.phase !== 'gameOver') this.fillHand(player);
     this.touch();
     return player;
   }
@@ -210,7 +214,10 @@ class Room {
     p.connected = connected;
     p.disconnectedAt = connected ? null : Date.now();
     // A dropped phone shouldn't hold up the round.
-    if (!connected) this.maybeStartJudging();
+    if (!connected) {
+      this.maybeStartJudging();
+      this.bdPlayerGone(id, p.name, { left: false });
+    }
     this.touch();
   }
 
@@ -241,7 +248,25 @@ class Room {
       this.maybeStartJudging();
     } else if (this.phase === 'judging' && this.submissions.length === 0) {
       this.voidRound('No answers left to judge. Starting a new round.');
+    } else {
+      this.bdPlayerGone(id, player.name, { left: true });
     }
+    this.touch();
+  }
+
+  /**
+   * The host sets the turn order before the game starts: the first player judges (or is Dasher) first,
+   * then it passes down the list. `playerIds` must list every player exactly once.
+   */
+  setOrder(byId, playerIds) {
+    this.requireHost(byId);
+    if (this.phase !== 'lobby' && this.phase !== 'gameOver') throw new GameError('The order can only be changed before the game starts.');
+    const ids = Array.isArray(playerIds) ? playerIds : [];
+    const current = new Set(this.players.map((p) => p.id));
+    if (ids.length !== current.size || new Set(ids).size !== ids.length || ids.some((id) => !current.has(id))) {
+      throw new GameError('Someone joined or left. Try again.');
+    }
+    this.players = ids.map((id) => this.player(id));
     this.touch();
   }
 
@@ -272,6 +297,10 @@ class Room {
       // Keep the lobby's deck order regardless of the order they were ticked in.
       this.settings.deckIds = this.decks.map((d) => d.id).filter((id) => ids.includes(id));
     }
+    if (changes.mode !== undefined) {
+      if (!MODES.includes(changes.mode)) throw new GameError('Unknown game.');
+      this.mode = changes.mode;
+    }
     this.touch();
   }
 
@@ -279,6 +308,10 @@ class Room {
     this.requireHost(byId);
     if (this.phase !== 'lobby' && this.phase !== 'gameOver') throw new GameError('The game is already running.');
     if (this.connectedCount < MIN_PLAYERS) throw new GameError(`Need at least ${MIN_PLAYERS} players to start.`);
+    if (this.mode === 'balderdash') {
+      this.bdStart();
+      return;
+    }
 
     // Worst case every hand is full and a pick-2 round is in flight.
     const needed = this.players.length * (this.settings.handSize + 2);
@@ -314,6 +347,7 @@ class Room {
     this.submissions = [];
     this.lastResult = null;
     this.history = [];
+    this.bd = null;
     for (const p of this.players) p.hand = [];
     this.notice = notice;
   }
@@ -366,6 +400,10 @@ class Room {
 
   skipRound(byId) {
     this.requireHost(byId);
+    if (this.isBalderdashPhase() && this.phase !== 'bd-reveal') {
+      this.bdVoid('The host skipped that round.');
+      return;
+    }
     if (this.phase !== 'submitting' && this.phase !== 'judging') throw new GameError('There is no round to skip.');
     this.voidRound('The host skipped that round.');
   }
@@ -441,6 +479,10 @@ class Room {
   }
 
   nextRound(byId) {
+    if (this.phase === 'bd-reveal') {
+      this.bdNextRound(byId);
+      return;
+    }
     if (this.phase !== 'reveal') throw new GameError('The round is not over yet.');
     if (byId !== this.judgeId && byId !== this.hostId) throw new GameError('Waiting for the judge to continue.');
     this.notice = null;
@@ -479,9 +521,18 @@ class Room {
   // ---- views -------------------------------------------------------------
 
   /** The state one player is allowed to see. Never includes other hands or anyone's token. */
+  /** Who has finished the current step: played a card (Hot Take), or written/voted (Balderdash). */
+  doneIds() {
+    if (this.mode !== 'balderdash') return new Set(this.submissions.map((s) => s.playerId));
+    // Players who matched the real answer sit the vote out; show them as done rather than "voting".
+    const done = this.bdDoneIds();
+    if (this.phase === 'bd-voting') for (const id of this.bd.close) done.add(id);
+    return done;
+  }
+
   viewFor(playerId) {
     const me = this.player(playerId);
-    const submitted = new Set(this.submissions.map((s) => s.playerId));
+    const submitted = this.doneIds();
     const mySub = this.submissions.find((s) => s.playerId === playerId);
     const showAnswers = this.phase === 'judging';
 
@@ -516,6 +567,8 @@ class Room {
       lastResult: this.phase === 'reveal' || this.phase === 'gameOver' ? this.lastResult : null,
       winnerId: this.winnerId,
       notice: this.notice,
+      mode: this.mode,
+      bd: this.mode === 'balderdash' ? this.bdViewFor(playerId) : null,
     };
   }
 
@@ -525,7 +578,7 @@ class Room {
    * a round has been judged and moved into history.
    */
   displayView() {
-    const submitted = new Set(this.submissions.map((s) => s.playerId));
+    const submitted = this.doneIds();
     return {
       code: this.code,
       phase: this.phase,
@@ -546,12 +599,16 @@ class Room {
       prompt: this.phase === 'submitting' || this.phase === 'judging' || this.phase === 'reveal' || this.phase === 'gameOver'
         ? this.prompt : null,
       submittedCount: this.submissions.length,
-      needed: this.players.filter((p) => p.connected && p.id !== this.judgeId).length,
+      needed: this.mode === 'balderdash' ? this.bdNeeded() : this.players.filter((p) => p.connected && p.id !== this.judgeId).length,
       history: this.history.slice(-DISPLAY_HISTORY),
       winnerId: this.winnerId,
       notice: this.notice,
+      mode: this.mode,
+      bd: this.mode === 'balderdash' ? this.bdDisplayView() : null,
     };
   }
 }
 
-module.exports = { Room, GameError, normalizeDeck, MIN_PLAYERS, MAX_PLAYERS, SETTING_LIMITS };
+require('./balderdash').install(Room, GameError);
+
+module.exports = { Room, GameError, normalizeDeck, MIN_PLAYERS, MAX_PLAYERS, SETTING_LIMITS, MODES };

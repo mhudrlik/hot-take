@@ -201,3 +201,70 @@ test('a TV display follows a room without taking a seat', async (t) => {
   await settle();
   assert.ok(ended, 'display was told the room ended');
 });
+
+test('Balderdash companion over sockets: turn order, a full round, and a display that sees nothing early', async (t) => {
+  const decks = loadDecks(path.join(__dirname, '..', 'data', 'decks'));
+  const { server } = createServer({ decks, graceMs: 50 });
+  await new Promise((r) => server.listen(0, r));
+  const url = `http://localhost:${server.address().port}`;
+  const phones = [client(url), client(url), client(url), client(url)];
+  const tv = client(url);
+  tv.views = [];
+  tv.on('display', (v) => tv.views.push(v));
+  t.after(() => {
+    [...phones, tv].forEach((s) => s.close());
+    server.close();
+  });
+
+  const { code } = await phones[0].call('create', { name: 'Ana', mode: 'balderdash' });
+  for (const [i, name] of ['Ben', 'Cy', 'Dee'].entries()) await phones[i + 1].call('join', { code, name });
+  await tv.call('watch', { code });
+  await settle();
+  assert.equal(phones[1].latest.mode, 'balderdash');
+  assert.equal(tv.views.at(-1).mode, 'balderdash');
+
+  // The host puts Cy first, so Cy is the first Dasher.
+  const ids = phones[0].latest.players.map((p) => p.id);
+  assert.match((await phones[1].call('action', { type: 'order', playerIds: ids.reverse() })).error, /host/);
+  const byName = Object.fromEntries(phones[0].latest.players.map((p) => [p.name, p.id]));
+  assert.ok((await phones[0].call('action', { type: 'order', playerIds: [byName.Cy, byName.Ana, byName.Ben, byName.Dee] })).ok);
+  assert.ok((await phones[0].call('action', { type: 'start' })).ok);
+  await settle();
+  const dasher = phones[2];
+  assert.equal(dasher.latest.judgeId, byName.Cy);
+  assert.equal(dasher.latest.phase, 'bd-setup');
+
+  const answer = 'A hat worn only on Tuesdays.';
+  assert.ok((await dasher.call('action', { type: 'bdCard', category: 'words', item: 'Zorbit', answer })).ok);
+  const fakes = { Ana: 'A small moon.', Ben: 'A sneeze in Danish.', Dee: 'A toy spinning top.' };
+  for (const s of [phones[0], phones[1], phones[3]]) {
+    assert.ok((await s.call('action', { type: 'bdBluff', text: fakes[s.latest.you.name] })).ok);
+  }
+  await settle();
+  assert.equal(dasher.latest.phase, 'bd-review');
+  const beforeVoting = JSON.stringify(tv.views);
+  assert.ok(!beforeVoting.includes(answer), 'display saw the real answer early');
+  for (const f of Object.values(fakes)) assert.ok(!beforeVoting.includes(f), 'display saw a fake answer before voting');
+  assert.ok(!JSON.stringify(phones[0].latest).includes(answer), 'a player saw the real answer early');
+
+  assert.ok((await dasher.call('action', { type: 'bdStartVoting', closeIds: [] })).ok);
+  await settle();
+  const entries = phones[0].latest.bd.entries;
+  assert.equal(entries.length, 4);
+  const real = tv.views.at(-1).bd.entries.find((e) => e.text === answer);
+  assert.ok(real && !('real' in real), 'during voting the display lists answers without marking the real one');
+  // Ana finds the real answer; Ben and Dee both fall for Ana's fake.
+  const anaFake = entries.find((e) => e.text === fakes.Ana).id;
+  await phones[0].call('action', { type: 'bdVote', entryId: real.id });
+  await phones[1].call('action', { type: 'bdVote', entryId: anaFake });
+  await phones[3].call('action', { type: 'bdVote', entryId: anaFake });
+  await settle();
+  const reveal = tv.views.at(-1);
+  assert.equal(reveal.phase, 'bd-reveal');
+  assert.equal(reveal.bd.answer, answer);
+  const spaces = Object.fromEntries(reveal.bd.moves.map((m) => [m.name, m.spaces]));
+  assert.deepEqual(spaces, { Cy: 0, Ana: 4, Ben: 0, Dee: 0 });
+  assert.ok((await dasher.call('action', { type: 'next' })).ok);
+  await settle();
+  assert.equal(phones[0].latest.judgeId, byName.Ana, 'the Dasher passes down the host-set order');
+});

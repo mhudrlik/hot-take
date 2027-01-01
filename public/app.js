@@ -14,8 +14,12 @@
   let state = null; // latest server view, or null when not in a game
   let session = readJSON(SESSION_KEY); // { code, token }
   let replaced = false;
-  // sheet: null | 'menu' | 'rules' | 'invite' | 'tv'
-  const ui = { roundKey: null, cards: [], entry: null, sheet: null, busy: false, invite: null };
+  // sheet: null | 'menu' | 'rules' | 'invite' | 'tv' | 'pick-game'
+  const ui = {
+    roundKey: null, cards: [], entry: null, sheet: null, busy: false, invite: null,
+    rulesTab: null, // 'hottake' | 'balderdash' (defaults to the room's game)
+    bdCat: 'words', bdPick: null, bdClose: null, // Balderdash: Dasher's category, my vote, Dasher's matches
+  };
 
   function setSession(value) {
     session = value;
@@ -58,6 +62,8 @@
   const nameOf = (id) => state.players.find((p) => p.id === id)?.name ?? '?';
   const isHost = () => state.hostId === state.you.id;
   const isJudge = () => state.judgeId === state.you.id;
+  const isBd = () => state?.mode === 'balderdash';
+  const GAME_NAMES = { hottake: 'Hot Take', balderdash: 'Balderdash companion' };
   const busyAttr = () => (ui.busy ? ' disabled' : '');
 
   // ---- invite (QR + link) -----------------------------------------------
@@ -126,6 +132,8 @@
       ui.roundKey = roundKey;
       ui.cards = [];
       ui.entry = null;
+      ui.bdPick = null;
+      ui.bdClose = null;
       // Nudge the judge when it's their move.
       if (next.phase === 'judging' && next.judgeId === next.you?.id) buzz([80, 60, 80]);
       else if (next.phase === 'submitting' && prev?.phase !== 'submitting') buzz(60);
@@ -195,22 +203,32 @@
     return state.notice ? `<div class="notice">${esc(state.notice)}</div>` : '';
   }
 
-  function playerList({ showScore = true, showSubmitted = false, allowKick = false } = {}) {
-    const rows = state.players.map((p) => {
+  function playerList({ showScore = true, showSubmitted = false, allowKick = false, ordered = false, reorder = false } = {}) {
+    const last = state.players.length - 1;
+    const rows = state.players.map((p, i) => {
       const tags = [];
       if (p.id === state.hostId) tags.push('<span class="tag">Host</span>');
-      if (state.phase !== 'lobby' && p.id === state.judgeId) tags.push('<span class="tag yellow">Judge</span>');
+      if (state.phase !== 'lobby' && p.id === state.judgeId) tags.push(`<span class="tag yellow">${isBd() ? 'Dasher' : 'Judge'}</span>`);
       if (showSubmitted && p.id !== state.judgeId) {
-        tags.push(p.submitted ? '<span class="tag green">Played</span>' : '<span class="tag">Thinking</span>');
+        const [done, busy] = state.phase === 'bd-voting' ? ['Voted', 'Voting'] : state.phase === 'bd-writing' ? ['Written', 'Writing'] : ['Played', 'Thinking'];
+        tags.push(p.submitted ? `<span class="tag green">${done}</span>` : `<span class="tag">${busy}</span>`);
       }
       const kick = allowKick && p.id !== state.you.id
         ? `<button class="mini-btn" data-act="kick" data-id="${esc(p.id)}" aria-label="Remove ${esc(p.name)}">${icons.close}</button>` : '';
+      // Host-only turn-order controls (lobby): move a player up or down the list.
+      const move = reorder ? `
+          <span class="order-ctl">
+            <button class="mini-btn" data-act="order-move" data-id="${esc(p.id)}" data-delta="-1" aria-label="Move ${esc(p.name)} up"${i === 0 || ui.busy ? ' disabled' : ''}>▲</button>
+            <button class="mini-btn" data-act="order-move" data-id="${esc(p.id)}" data-delta="1" aria-label="Move ${esc(p.name)} down"${i === last || ui.busy ? ' disabled' : ''}>▼</button>
+          </span>` : '';
       return `
         <li class="${p.connected ? '' : 'off'}">
+          ${ordered ? `<span class="turn-num" title="Turn order">${i + 1}</span>` : ''}
           <span class="avatar">${initial(p.name)}</span>
           <span class="name">${esc(p.name)}${p.id === state.you.id ? ' <span class="muted">(you)</span>' : ''}</span>
           ${tags.join('')}
           ${showScore ? `<span class="score">${p.score}</span>` : ''}
+          ${move}
           ${kick}
         </li>`;
     });
@@ -248,7 +266,7 @@
           <input id="code" class="code" type="text" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${esc(code)}" placeholder="ABCD">
           <button class="btn yellow" data-act="join"${busyAttr()}>Join game</button>
           <div class="divider">or</div>
-          <button class="btn dark" data-act="create"${busyAttr()}>Start a new game</button>
+          <button class="btn dark" data-act="pick-game"${busyAttr()}>Start a new game</button>
           <a class="text-link" href="/display">${icons.tv} Set up a TV or scoreboard display</a>
         </div>`,
     };
@@ -329,19 +347,23 @@
       : dockWait('Waiting for the host to start');
     return {
       body: `
-        ${stageHead('Lobby', 'Get everyone in')}
+        ${stageHead(`Lobby · ${GAME_NAMES[state.mode]}`, 'Get everyone in')}
         ${notice()}
         <section class="panel center">${inviteBlock()}</section>
         <section class="panel">
           <div class="panel-head"><h2>Players</h2><span class="pill">${state.players.length}/${state.maxPlayers}</span></div>
-          ${playerList({ showScore: false, allowKick: isHost() })}
+          ${playerList({ showScore: false, allowKick: isHost(), ordered: true, reorder: isHost() && state.players.length > 1 })}
+          <p class="muted small">Turn order: #1 is ${isBd() ? 'Dasher' : 'judge'} first, then it passes down the list.
+            ${isHost() ? 'Use the arrows to change it.' : 'The host can change it.'}</p>
+          ${isHost() && state.players.length > 2 ? `<button class="btn dark" data-act="order-shuffle"${busyAttr()}>Shuffle order</button>` : ''}
         </section>
+        ${isBd() ? bdLobbyPanel() : `
         <section class="panel">
           <div class="panel-head"><h2>Settings</h2>${isHost() ? '' : '<span class="muted small">Host decides</span>'}</div>
           ${deckPicker()}
           ${stepper('pointsToWin', 'Points to win')}
           ${stepper('handSize', 'Cards in hand')}
-        </section>`,
+        </section>`}`,
       dock,
     };
   }
@@ -488,6 +510,233 @@
     };
   }
 
+  // ---- Balderdash companion ---------------------------------------------------
+
+  /** Hot Take / Balderdash companion tabs; clicks arrive as data-act="<act>" data-value="<mode>". */
+  function gameTabs(current, act) {
+    return `
+      <div class="segmented" role="radiogroup" aria-label="Game">
+        ${Object.entries(GAME_NAMES).map(([value, label]) => `
+          <button role="radio" aria-checked="${current === value}" class="${current === value ? 'on' : ''}"
+            data-act="${act}" data-value="${value}"${busyAttr()}>${label}</button>`).join('')}
+      </div>`;
+  }
+
+  function bdLobbyPanel() {
+    const { scoring } = state.bd;
+    return `
+      <section class="panel">
+        <div class="panel-head"><h2>Balderdash companion</h2>${isHost() ? '' : '<span class="muted small">Host decides</span>'}</div>
+        <p>Bring your Balderdash box. Each round the <strong>Dasher</strong> draws a card and types it in; everyone else
+          writes a fake answer on their phone, then everyone votes for the one they think is real.</p>
+        <ul class="bd-list">
+          <li><strong>${scoring.guessedReal}</strong> spaces for voting for the real answer</li>
+          <li><strong>${scoring.perVote}</strong> space for each vote your fake answer gets</li>
+          <li><strong>${scoring.closeEnough}</strong> spaces if your answer matches the real one</li>
+          <li><strong>${scoring.dasherStumpedEveryone}</strong> spaces for the Dasher if nobody finds the real answer</li>
+        </ul>
+        <p class="muted small">After each round the app shows how far everyone moves. Scores are kept on your board.
+          ${isHost() ? 'To play Hot Take instead, switch games in the ☰ menu.' : ''}</p>
+      </section>`;
+  }
+
+  const bdCat = () => state.bd.categories[state.bd.category] || state.bd.categories.words;
+  const dasherName = () => nameOf(state.judgeId);
+
+  function bdCloseSet() {
+    if (!ui.bdClose) ui.bdClose = new Set((state.bd.review || []).filter((r) => r.close).map((r) => r.id));
+    return ui.bdClose;
+  }
+
+  /** The card: category, the item in big type, and what to write. */
+  function bdItemCard({ small = false } = {}) {
+    const c = bdCat();
+    return `
+      <div class="prompt-card bd-card${small ? ' small' : ''}">
+        <span class="eyebrow">${esc(c.name)} · ${esc(c.item)}</span>
+        <p>${esc(state.bd.item)}</p>
+        <span class="bd-instr">${esc(c.write)}</span>
+      </div>`;
+  }
+
+  function bdDasherBar(label) {
+    const d = dasherName();
+    return `
+      <div class="pills">
+        <div class="judge-chip"><span class="avatar">${initial(d)}</span><span class="eyebrow">Dasher</span>
+          <b>${isJudge() ? 'You' : esc(d)}</b></div>
+        ${label ? `<div class="pill">${label}</div>` : ''}
+      </div>`;
+  }
+
+  function bdRealAnswer() {
+    const c = bdCat();
+    return `<div class="panel bd-real"><span class="eyebrow">${esc(c.answer)} · only you can see this</span>
+      <p>${esc(state.bd.answer)}</p></div>`;
+  }
+
+  function renderBdSetup() {
+    if (!isJudge()) {
+      return {
+        body: `
+          ${stageHead(roundEyebrow(), `${esc(dasherName())} is the Dasher`)}
+          ${notice()}
+          ${bdDasherBar('Drawing a card')}
+          <p class="hint">${esc(dasherName())} is drawing a card and typing it in. You'll write your answer next.</p>`,
+        dock: dockWait(`Waiting for ${esc(dasherName())}`),
+      };
+    }
+    const cats = state.bd.categories;
+    const c = cats[ui.bdCat];
+    return {
+      body: `
+        ${stageHead(roundEyebrow(), "You're the Dasher")}
+        ${notice()}
+        <p class="hint">Draw a card and type it in. Only you see the real answer until the reveal.</p>
+        <section class="panel form bd-form">
+          <span class="eyebrow">Category</span>
+          <div class="bd-cats">
+            ${Object.entries(cats).map(([id, cat]) => `
+              <button class="chip-btn${id === ui.bdCat ? ' yellow' : ''}" data-act="bd-cat" data-id="${id}">${esc(cat.name)}</button>`).join('')}
+          </div>
+          <label for="bd-item" class="eyebrow">${esc(c.item)}</label>
+          <input id="bd-item" type="text" maxlength="120" autocomplete="off" data-keep-value placeholder="From the card">
+          <label for="bd-answer" class="eyebrow">${esc(c.answer)}</label>
+          <textarea id="bd-answer" rows="3" maxlength="240" data-keep-value placeholder="Exactly as the card says"></textarea>
+        </section>`,
+      dock: dockBar(`<button class="btn yellow wide" data-act="bd-card"${busyAttr()}>Start the round</button>`),
+    };
+  }
+
+  function renderBdWriting() {
+    const progress = `${state.bd.doneCount} of ${state.bd.needed} answers in`;
+    if (isJudge()) {
+      return {
+        body: `
+          ${stageHead(roundEyebrow(), 'Answers coming in')}
+          ${bdDasherBar(progress)}
+          ${bdItemCard()}
+          ${bdRealAnswer()}
+          <section class="panel">${playerList({ showScore: false, showSubmitted: true })}</section>`,
+        dock: dockBar(`<button class="btn yellow wide" data-act="bd-close-writing"${state.bd.doneCount && !ui.busy ? '' : ' disabled'}>
+          ${state.bd.doneCount ? 'Check the answers now' : 'Waiting for answers…'}</button>`),
+      };
+    }
+    const mine = state.bd.myBluff;
+    return {
+      body: `
+        ${stageHead(roundEyebrow(), mine ? 'Answer locked in' : bdCat().write)}
+        ${bdDasherBar(progress)}
+        ${bdItemCard()}
+        <section class="panel form">
+          <label for="bd-bluff" class="eyebrow">Your answer${mine ? ' · you can change it until the Dasher moves on' : ''}</label>
+          <textarea id="bd-bluff" rows="4" maxlength="240" data-keep-value placeholder="Make it sound real">${esc(mine || '')}</textarea>
+        </section>
+        <p class="hint">Fool the others into voting for yours. If yours matches the real answer, you get ${state.bd.scoring.closeEnough}.</p>`,
+      dock: dockBar(`<button class="btn yellow wide" data-act="bd-bluff"${busyAttr()}>${mine ? 'Update my answer' : 'Send my answer'}</button>`),
+    };
+  }
+
+  function renderBdReview() {
+    if (!isJudge()) {
+      return {
+        body: `
+          ${stageHead(roundEyebrow(), 'Answers are in')}
+          ${bdDasherBar('Checking answers')}
+          ${bdItemCard()}
+          ${state.bd.myBluff ? `<div class="entry"><span class="eyebrow">Your answer</span><br>${esc(state.bd.myBluff)}</div>` : ''}`,
+        dock: dockWait(`${esc(dasherName())} is checking the answers`),
+      };
+    }
+    const close = bdCloseSet();
+    const rows = state.bd.review.map((r) => {
+      const on = close.has(r.id);
+      return `
+        <button class="deck-opt${on ? ' on' : ''}" role="checkbox" aria-checked="${on}" data-act="bd-toggle-close" data-id="${esc(r.id)}">
+          <span class="box" aria-hidden="true">${on ? '✓' : ''}</span>
+          <span class="deck-info"><span class="deck-name bd-text">${esc(r.text)}</span>
+            ${on ? `<span class="deck-desc">Matches the real answer: +${state.bd.scoring.closeEnough}, not read out</span>` : ''}</span>
+        </button>`;
+    }).join('');
+    return {
+      body: `
+        ${stageHead(roundEyebrow(), 'Check the answers')}
+        ${bdItemCard({ small: true })}
+        ${bdRealAnswer()}
+        <p class="hint">Tick any answer that says the same thing as the real one. Those players move
+          ${state.bd.scoring.closeEnough} and their answer isn't read out. Names stay hidden until the reveal.</p>
+        <div class="deck-list">${rows}</div>`,
+      dock: dockBar(`<button class="btn yellow wide" data-act="bd-start-voting"${busyAttr()}>Read them out · start voting</button>`),
+    };
+  }
+
+  function renderBdVoting() {
+    const { entries, myVote, iMatched } = state.bd;
+    const canVote = !isJudge() && !iMatched && !myVote;
+    const cards = entries.map((e, i) => {
+      const label = `<span class="bd-num">${i + 1}</span>`;
+      const chosen = (myVote || ui.bdPick) === e.id;
+      if (canVote && !e.mine) {
+        return `<button class="answer-card bd-entry${chosen ? ' selected' : ''}" data-act="bd-pick" data-id="${esc(e.id)}">${label}${esc(e.text)}</button>`;
+      }
+      return `<div class="answer-card bd-entry${chosen ? ' selected' : ''}${e.mine ? ' mine' : ''}">${label}${esc(e.text)}
+        ${e.mine ? '<span class="who">Your answer</span>' : ''}${chosen && myVote ? '<span class="who">Your vote</span>' : ''}</div>`;
+    }).join('');
+    const progress = `${state.bd.doneCount} of ${state.bd.needed} votes in`;
+    let dock;
+    if (isJudge()) {
+      dock = dockBar(`<button class="btn dark wide" data-act="bd-reveal"${busyAttr()}>Reveal now · ${progress}</button>`);
+    } else if (iMatched) {
+      dock = dockWait(`You matched the real answer: +${state.bd.scoring.closeEnough}`);
+    } else if (myVote) {
+      dock = dockWait(`Vote in · ${progress}`);
+    } else {
+      const n = entries.findIndex((e) => e.id === ui.bdPick) + 1;
+      dock = dockBar(`<button class="btn yellow wide" data-act="bd-vote"${ui.bdPick && !ui.busy ? '' : ' disabled'}>${n ? `Vote for #${n}` : 'Tap the one you think is real'}</button>`);
+    }
+    return {
+      body: `
+        ${stageHead(roundEyebrow(), isJudge() ? 'Read them out' : 'Which one is real?')}
+        ${bdDasherBar(progress)}
+        ${bdItemCard({ small: true })}
+        <p class="hint">${isJudge() ? 'Read each answer out loud, in this order. Everyone votes on their phone.'
+    : iMatched ? 'You already matched the real answer, so you sit this vote out.' : 'Listen to the Dasher, then pick the one you think is real.'}</p>
+        <div class="entries">${cards}</div>`,
+      dock,
+    };
+  }
+
+  function renderBdReveal() {
+    const { entries, moves, closeNames } = state.bd;
+    const real = entries.find((e) => e.real);
+    const fakes = entries.filter((e) => !e.real).sort((a, b) => b.voters.length - a.voters.length);
+    const voters = (list) => (list.length ? `Fooled ${list.map(esc).join(', ')}` : 'Fooled nobody');
+    const rows = [...moves].sort((a, b) => b.spaces - a.spaces).map((m) => `
+      <li><span class="avatar${m.spaces ? ' gold' : ''}">${initial(m.name)}</span>
+        <span class="name">${esc(m.name)}${m.dasher ? ' <span class="tag yellow">Dasher</span>' : ''}
+          <span class="bd-why">${m.reasons.map(esc).join(' · ') || 'No moves this round'}</span></span>
+        <span class="bd-spaces">${m.spaces ? `+${m.spaces}` : '0'}</span></li>`).join('');
+    const nextIsMine = isJudge() || isHost();
+    return {
+      body: `
+        ${stageHead(roundEyebrow(), 'The real answer')}
+        <div class="answer-card winner"><span class="crown">Real answer</span>
+          <span class="bd-item-line">${esc(bdCat().item)}: <b>${esc(state.bd.item)}</b></span><br>${esc(real.text)}
+          <span class="who">${real.voters.length ? `Found by ${real.voters.map(esc).join(', ')}` : 'Nobody found it'}</span></div>
+        ${closeNames.length ? `<div class="notice">${closeNames.map(esc).join(', ')} matched the real answer: +${state.bd.scoring.closeEnough}</div>` : ''}
+        <section class="panel bd-moves">
+          <div class="panel-head"><h2>Move your pawns</h2><span class="muted small">Spaces this round</span></div>
+          <ul class="players">${rows}</ul>
+        </section>
+        ${fakes.length ? `<p class="eyebrow section">The fakes</p>
+        <div class="entries">${fakes.map((e) => `
+          <div class="answer-card">${esc(e.text)}<span class="who">${e.authors.map(esc).join(' & ')} · ${voters(e.voters)}</span></div>`).join('')}</div>` : ''}`,
+      dock: nextIsMine
+        ? dockBar(`<button class="btn yellow wide" data-act="next"${busyAttr()}>Next round</button>`)
+        : dockWait(`Waiting for ${esc(dasherName())} to start the next round`),
+    };
+  }
+
   function sheet(title, body) {
     return `
       <div class="sheet-backdrop" data-act="close"></div>
@@ -518,27 +767,48 @@
   function renderOverlay() {
     if (ui.sheet === 'rules') {
       const settings = state?.settings || {};
-      const href = state ? `/rules?points=${settings.pointsToWin}&hand=${settings.handSize}` : '/rules';
+      const tab = ui.rulesTab || state?.mode || 'hottake';
+      const href = tab === 'balderdash' ? '/rules?game=balderdash'
+        : state ? `/rules?points=${settings.pointsToWin}&hand=${settings.handSize}` : '/rules';
       return sheet('How to play', `
-        <div class="rules">${window.HotTakeRules.html(settings)}</div>
+        ${gameTabs(tab, 'rules-tab')}
+        <div class="rules">${tab === 'balderdash' ? window.HotTakeRules.balderdash() : window.HotTakeRules.html(settings)}</div>
         <a class="btn dark" href="${href}" target="_blank" rel="noopener">Open rules in a new tab ↗</a>`);
+    }
+    if (ui.sheet === 'pick-game') {
+      return sheet('Pick a game', `
+        <button class="game-opt" data-act="create" data-mode="hottake"${busyAttr()}>
+          <span class="game-name">Hot Take</span>
+          <span class="muted">The fill-in-the-blank card game. One judge, one prompt, everyone plays their funniest card.</span>
+        </button>
+        <button class="game-opt" data-act="create" data-mode="balderdash"${busyAttr()}>
+          <span class="game-name">Balderdash companion</span>
+          <span class="muted">Bring your Balderdash box. Phones replace the paper slips and the voting, and the app tells everyone how
+            far to move on the board.</span>
+        </button>
+        <p class="muted small">The host can switch games from the ☰ menu before the game starts.</p>`);
     }
     if (!state) return '';
     if (ui.sheet === 'invite') return sheet('Invite players', inviteBlock(true));
     if (ui.sheet === 'tv') return sheet('Show on a TV', tvBlock());
     if (ui.sheet !== 'menu') return '';
 
-    const inRound = state.phase === 'submitting' || state.phase === 'judging';
+    const inRound = ['submitting', 'judging', 'bd-setup', 'bd-writing', 'bd-review', 'bd-voting'].includes(state.phase);
     const hostTools = isHost() && inRound
       ? `<button class="btn dark" data-act="skip">Skip this round</button>
-         <p class="muted small">Use this if the judge's phone died. Played cards go back to their owners.</p>`
+         <p class="muted small">${isBd() ? "Use this if the Dasher's phone died. Nobody moves and the next player becomes Dasher."
+    : "Use this if the judge's phone died. Played cards go back to their owners."}</p>`
       : '';
+    const between = state.phase === 'lobby' || state.phase === 'gameOver';
+    const gameSwitch = isHost() && between
+      ? `<div class="setting-block"><span class="eyebrow">Game</span>${gameTabs(state.mode, 'set-mode')}</div>` : '';
     return sheet(`Room ${state.code}`, `
       <div>
         <div class="panel-head"><span class="eyebrow">Players · ${state.players.length}</span>
-          <span class="muted small">First to ${state.settings.pointsToWin} wins</span></div>
-        ${playerList({ allowKick: isHost() })}
+          <span class="muted small">${isBd() ? 'Scores are kept on your board' : `First to ${state.settings.pointsToWin} wins`}</span></div>
+        ${playerList({ allowKick: isHost(), showScore: !isBd() })}
       </div>
+      ${gameSwitch}
       <button class="btn dark" data-act="invite">${icons.link} Invite players (QR code)</button>
       <button class="btn dark" data-act="tv">${icons.tv} Show on a TV${state.displays ? ` · ${plural(state.displays, 'display')} connected` : ''}</button>
       <button class="btn dark" data-act="rules">${icons.info} How to play</button>
@@ -588,6 +858,11 @@
         judging: renderJudging,
         reveal: renderResult,
         gameOver: renderResult,
+        'bd-setup': renderBdSetup,
+        'bd-writing': renderBdWriting,
+        'bd-review': renderBdReview,
+        'bd-voting': renderBdVoting,
+        'bd-reveal': renderBdReveal,
       }[state.phase]();
     }
 
@@ -598,6 +873,10 @@
     });
     const screenKey = state ? `${state.round}:${state.phase}` : 'home';
     const sameScreen = app.dataset.screen === screenKey;
+    // Other players' moves re-render the page; keep whatever is being typed (Balderdash answers, the Dasher's card).
+    const typed = [...app.querySelectorAll('[data-keep-value]')].map((el) => ({
+      id: el.id, value: el.value, focused: document.activeElement === el, start: el.selectionStart, end: el.selectionEnd,
+    }));
 
     app.innerHTML = `
       <div class="shell${view.dock?.includes('class="hand') ? ' with-hand' : ''}">
@@ -612,12 +891,21 @@
         const saved = scroll[el.dataset.keepScroll];
         if (saved) [el.scrollLeft, el.scrollTop] = saved;
       });
+      for (const t of typed) {
+        const el = document.getElementById(t.id);
+        if (!el || !('keepValue' in el.dataset)) continue;
+        el.value = t.value;
+        if (t.focused) {
+          el.focus();
+          try { el.setSelectionRange(t.start, t.end); } catch { /* not a text field */ }
+        }
+      }
     }
   }
 
   // ---- input -------------------------------------------------------------
 
-  async function enter(event) {
+  async function enter(event, mode) {
     const name = app.querySelector('#name').value.trim();
     const code = app.querySelector('#code').value.trim().toUpperCase();
     if (!name) return toast('Enter your name first.');
@@ -625,7 +913,7 @@
     writeJSON(NAME_KEY, name);
     ui.busy = true;
     render();
-    const res = await send(event, { name, code });
+    const res = await send(event, { name, code, mode });
     ui.busy = false;
     if (res.error) {
       toast(res.error);
@@ -668,8 +956,80 @@
 
     switch (action) {
       case 'join':
-      case 'create':
         enter(action);
+        break;
+      case 'order-move': {
+        const ids = state.players.map((p) => p.id);
+        const from = ids.indexOf(id);
+        const to = from + Number(el.dataset.delta);
+        if (from < 0 || to < 0 || to >= ids.length) break;
+        [ids[from], ids[to]] = [ids[to], ids[from]];
+        act('order', { playerIds: ids });
+        break;
+      }
+      case 'order-shuffle': {
+        const ids = state.players.map((p) => p.id);
+        for (let i = ids.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [ids[i], ids[j]] = [ids[j], ids[i]];
+        }
+        act('order', { playerIds: ids });
+        break;
+      }
+      case 'pick-game':
+        if (!app.querySelector('#name').value.trim()) {
+          toast('Enter your name first.');
+          break;
+        }
+        ui.sheet = 'pick-game';
+        render();
+        break;
+      case 'create':
+        ui.sheet = null;
+        enter('create', el.dataset.mode);
+        break;
+      case 'rules-tab':
+        ui.rulesTab = el.dataset.value;
+        render();
+        break;
+      case 'set-mode':
+        ui.sheet = null;
+        act('settings', { settings: { mode: el.dataset.value } });
+        break;
+      // ---- Balderdash companion
+      case 'bd-cat':
+        ui.bdCat = el.dataset.id;
+        render();
+        break;
+      case 'bd-card':
+        act('bdCard', {
+          category: ui.bdCat,
+          item: app.querySelector('#bd-item').value,
+          answer: app.querySelector('#bd-answer').value,
+        });
+        break;
+      case 'bd-bluff':
+        act('bdBluff', { text: app.querySelector('#bd-bluff').value });
+        break;
+      case 'bd-close-writing':
+        act('bdCloseWriting');
+        break;
+      case 'bd-toggle-close':
+        bdCloseSet().has(id) ? ui.bdClose.delete(id) : ui.bdClose.add(id);
+        render();
+        break;
+      case 'bd-start-voting':
+        act('bdStartVoting', { closeIds: [...bdCloseSet()] });
+        break;
+      case 'bd-pick':
+        ui.bdPick = id;
+        render();
+        break;
+      case 'bd-vote':
+        act('bdVote', { entryId: ui.bdPick });
+        break;
+      case 'bd-reveal':
+        if (confirm('Reveal now? Anyone who hasn\'t voted yet misses out this round.')) act('bdReveal');
         break;
       case 'reclaim':
         replaced = false;

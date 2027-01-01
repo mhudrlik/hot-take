@@ -25,6 +25,7 @@ everyone joins from their own phone's browser. No app to install, no accounts, a
 - [Getting everyone connected](#getting-everyone-connected)
 - [How to play](#how-to-play)
 - [Host controls](#host-controls)
+- [Balderdash companion](#balderdash-companion)
 - [TV and scoreboard display](#tv-and-scoreboard-display)
 - [Layouts, tablets and big screens](#layouts-tablets-and-big-screens)
 - [Decks](#decks)
@@ -198,6 +199,10 @@ The top bar is always visible during a game: **☰** on the left opens the playe
 
 The first player to create the room is the **host**. The host can:
 
+- pick the **game**: Hot Take or the [Balderdash companion](#balderdash-companion) (when creating the room, or
+  from the ☰ menu between games),
+- set the **turn order** in the lobby with the ▲/▼ arrows or **Shuffle order**: #1 judges (or is Dasher) first,
+  then it passes down the list,
 - choose one or more **decks** and the **settings** (only between games),
 - **start** the game once 3 players are connected, and **play again** after it ends,
 - **remove** a player (the × next to their name),
@@ -217,6 +222,32 @@ If the host leaves, host passes to the next player.
 | The same player opens the game in a second tab | The newer tab takes over; the old one offers "Play here instead". |
 
 ---
+
+## Balderdash companion
+
+A second game mode for playing the board game **Balderdash** with phones instead of paper slips. Bring your own
+box: the app has no Balderdash cards and doesn't keep score. Scores stay on your board; the app tells everyone how
+far to move.
+
+Start it from **Start a new game → Balderdash companion**, or switch an existing lobby from the ☰ menu. Each round:
+
+1. The **Dasher** (it rotates down the turn order) draws a card, picks its category (Weird Words, Peculiar People,
+   Incredible Initials, Marvelous Movies or Laughable Laws) and types in the item and the real answer.
+   Only the Dasher can see the real answer.
+2. Everyone else writes a fake answer on their phone. They can change it until the Dasher moves on, and the Dasher
+   can close writing early if someone's phone has gone quiet.
+3. The Dasher checks the answers, anonymously, and ticks any that match the real one. Exact copies are ticked
+   automatically. Identical fakes are merged and read out once.
+4. The Dasher reads all the answers aloud in the order shown, with the real one mixed in. Everyone else votes on
+   their phone. You can't vote for your own answer.
+5. The reveal shows the real answer, who wrote each fake, who fell for what, and the spaces to move:
+   **2** for voting for the real answer, **1** per vote your fake gets, **3** for matching the real answer, and
+   **3** to the Dasher if nobody finds the real answer.
+
+The TV display follows along. It shows the card while people write, lists the answers (unmarked) during voting,
+and shows the moves at the reveal. Nobody sees any answer before voting starts.
+
+Balderdash is a trademark of Mattel. This companion is a fan-made helper, not affiliated with or endorsed by Mattel.
 
 ## TV and scoreboard display
 
@@ -434,7 +465,8 @@ docker build --build-arg NODE_IMAGE=mirror.gcr.io/library/node:22-alpine -t hot-
 hot-take/
 ├── server/
 │   ├── index.js            # HTTP + Socket.IO server, rooms, invites
-│   └── game.js             # rules engine
+│   ├── game.js             # rules engine (Hot Take, rooms, turn order)
+│   └── balderdash.js       # Balderdash companion rounds, mixed into the engine
 ├── public/
 │   ├── index.html          # app shell
 │   ├── app.js              # player client: rendering and input

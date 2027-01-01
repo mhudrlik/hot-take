@@ -226,8 +226,10 @@
           <div class="d-status"><span class="dots"><i></i><i></i><i></i></span>
             <span>${short > 0 ? `Waiting for ${plural(short, 'more player')}…` : 'Waiting for the host to start…'}</span></div>
           ${view.notice ? `<div class="notice">${esc(view.notice)}</div>` : ''}
-          <div class="d-decks"><span class="eyebrow">Decks</span>
-            <div class="deck-chips">${view.deckNames.map((n) => `<span class="pill">${esc(n)}</span>`).join('')}</div></div>
+          ${view.mode === 'balderdash'
+    ? '<div class="d-decks"><span class="eyebrow">Game</span><div class="deck-chips"><span class="pill">Balderdash companion</span></div></div>'
+    : `<div class="d-decks"><span class="eyebrow">Decks</span>
+            <div class="deck-chips">${view.deckNames.map((n) => `<span class="pill">${esc(n)}</span>`).join('')}</div></div>`}
         </section>
       </main>`;
   }
@@ -248,6 +250,114 @@
         ${scoreboard()}
         <section class="d-panel d-current">${view.notice ? `<div class="notice">${esc(view.notice)}</div>` : ''}${current}</section>
         ${historyList(Boolean(latest))}
+      </main>`;
+  }
+
+  // ---- Balderdash companion ---------------------------------------------------
+
+  /** Players in turn order, with the Dasher and who has written or voted. */
+  function bdPlayers() {
+    const label = view.phase === 'bd-voting' ? ['Voted', 'Voting'] : view.phase === 'bd-writing' ? ['Written', 'Writing'] : null;
+    const rows = view.players.map((p, i) => {
+      let tag = '';
+      if (p.id === view.judgeId) tag = '<span class="tag yellow">Dasher</span>';
+      else if (label) tag = p.submitted ? `<span class="tag green">${label[0]}</span>` : `<span class="tag">${label[1]}</span>`;
+      return `
+        <li class="${p.connected ? '' : 'off'}"><span class="turn-num">${i + 1}</span>
+          <span class="avatar${p.id === view.judgeId ? ' gold' : ''}">${initial(p.name)}</span>
+          <span class="who"><span class="top"><span class="name">${esc(p.name)}</span>${tag}</span></span></li>`;
+    }).join('');
+    return `
+      <section class="d-panel d-score">
+        <div class="d-head"><h2>Players</h2><span class="muted">Turn order</span></div>
+        <ol class="d-players">${rows}</ol>
+      </section>`;
+  }
+
+  function bdMoves() {
+    const rows = [...view.bd.moves].sort((a, b) => b.spaces - a.spaces).map((m) => `
+      <li class="${m.spaces ? 'leader' : ''}"><span class="avatar${m.spaces ? ' gold' : ''}">${initial(m.name)}</span>
+        <span class="who"><span class="top"><span class="name">${esc(m.name)}</span>${m.dasher ? '<span class="tag yellow">Dasher</span>' : ''}</span>
+          <span class="d-why">${m.reasons.map(esc).join(' · ') || 'No moves this round'}</span></span>
+        <span class="score">${m.spaces ? `+${m.spaces}` : '0'}</span></li>`).join('');
+    return `
+      <section class="d-panel d-score">
+        <div class="d-head"><h2>Move your pawns</h2><span class="muted">Spaces</span></div>
+        <ol class="d-players">${rows}</ol>
+      </section>`;
+  }
+
+  function bdCard(bd, small = false) {
+    const c = bd.categories[bd.category];
+    return `
+      <div class="prompt-card bd-card d-prompt${small ? ' small' : ''}">
+        <span class="eyebrow">${esc(c.name)} · ${esc(c.item)}</span>
+        <p>${esc(bd.item)}</p>
+        <span class="bd-instr">${esc(c.write)}</span>
+      </div>`;
+  }
+
+  function bdCenter() {
+    const { bd } = view;
+    const dasher = esc(nameOf(view.judgeId));
+    const waiting = (text) => `<div class="d-status"><span class="dots"><i></i><i></i><i></i></span><span>${text}</span></div>`;
+    const counted = (what) => {
+      // One dot per person who still takes part (players who matched the real answer sit the vote out).
+      const dots = Array.from({ length: bd.needed }, (_, i) => `<i class="${i < bd.doneCount ? 'on' : ''}"></i>`).join('');
+      return `<div class="d-status"><span class="d-dots">${dots}</span><span><strong>${bd.doneCount} of ${bd.needed}</strong> ${what} in</span></div>`;
+    };
+    const head = (title) => `<div class="d-head"><span class="eyebrow">Round ${view.round}</span><h2>${title}</h2></div>`;
+    switch (view.phase) {
+      case 'bd-setup':
+        return `${head(`${dasher} is the Dasher`)}${waiting(`${dasher} is drawing a card…`)}`;
+      case 'bd-writing':
+        return `${head('Write a fake answer')}${bdCard(bd)}${counted('answers')}`;
+      case 'bd-review':
+        return `${head('Answers are in')}${bdCard(bd)}${waiting(`${dasher} is checking the answers…`)}`;
+      case 'bd-voting':
+        return `${head('Which one is real?')}${bdCard(bd, true)}
+          <div class="d-answers bd-vote-list">${bd.entries.map((e, i) => `
+            <div class="d-answer"><span class="txt"><span class="bd-num">${i + 1}</span> ${esc(e.text)}</span></div>`).join('')}</div>
+          ${counted('votes')}`;
+      default: { // bd-reveal
+        const real = bd.entries.find((e) => e.real);
+        const fakes = bd.entries.filter((e) => !e.real).sort((a, b) => b.voters.length - a.voters.length);
+        const c = bd.categories[bd.category];
+        return `${head('The real answer')}
+          <div class="d-result">
+            <div class="answer-card winner"><span class="crown">Real answer</span>
+              <span class="bd-item-line">${esc(c.item)}: <b>${esc(bd.item)}</b></span><br>${esc(real.text)}
+              <span class="who">${real.voters.length ? `Found by ${real.voters.map(esc).join(', ')}` : 'Nobody found it'}</span></div>
+            ${bd.closeNames.length ? `<div class="notice">${bd.closeNames.map(esc).join(', ')} matched the real answer: +${bd.scoring.closeEnough}</div>` : ''}
+            ${fakes.length ? `<div class="d-answers">${fakes.map((e) => `
+              <div class="d-answer"><span class="txt">${esc(e.text)}</span>
+                <span class="by">${e.authors.map(esc).join(' & ')} · ${e.voters.length ? `fooled ${e.voters.map(esc).join(', ')}` : 'fooled nobody'}</span></div>`).join('')}</div>` : ''}
+          </div>`;
+      }
+    }
+  }
+
+  function bdHistory() {
+    const { history } = view.bd;
+    const rounds = (view.phase === 'bd-reveal' ? history.slice(0, -1) : history).slice().reverse();
+    const items = rounds.map((r) => {
+      const c = view.bd.categories[r.category];
+      return `<li><span class="eyebrow">Round ${r.round} · ${esc(c ? c.name : '')}</span>
+        <p><b>${esc(r.item)}</b>: ${esc(r.answer)}</p></li>`;
+    }).join('');
+    return `
+      <section class="d-panel d-history">
+        <div class="d-head"><h2>Past rounds</h2><span class="muted">${plural(rounds.length, 'card')}</span></div>
+        ${items ? `<ol class="d-rounds">${items}</ol>` : '<p class="muted">Each card and its real answer show up here after the reveal.</p>'}
+      </section>`;
+  }
+
+  function renderBdRound() {
+    return `
+      <main class="d-game">
+        ${view.phase === 'bd-reveal' ? bdMoves() : bdPlayers()}
+        <section class="d-panel d-current">${view.notice ? `<div class="notice">${esc(view.notice)}</div>` : ''}${bdCenter()}</section>
+        ${bdHistory()}
       </main>`;
   }
 
@@ -291,6 +401,7 @@
     if (!view) body = renderConnect();
     else if (view.phase === 'lobby') body = renderLobby();
     else if (view.phase === 'gameOver') body = renderGameOver();
+    else if (view.mode === 'balderdash') body = renderBdRound();
     else body = renderRound();
     app.innerHTML = `<div class="shell">${header()}${body}</div>`;
     const input = !view && kept && app.querySelector('#code');

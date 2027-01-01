@@ -502,3 +502,58 @@ html[data-layout="big"] .screen-lobby > .stage-head,
 html[data-layout="big"] .screen-lobby > .notice { grid-column: 1 / -1; }
 html[data-layout="big"] .screen-lobby > section:first-of-type { grid-row: span 2; position: sticky; top: 0; }
 html[data-layout="big"] .screen-lobby .qr { width: min(320px, 26vw); }
+
+/* ---- game picker, turn order ---- */
+
+.game-opt {
+  display: flex; flex-direction: column; gap: 6px; width: 100%; text-align: left;
+  background: var(--panel-2); color: var(--text); border: 3px solid var(--ink); border-radius: 18px;
+  padding: 16px 18px; box-shadow: 0 4px 0 var(--ink);
+}
+.game-opt:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 2px 0 var(--ink); }
+.game-opt .game-name { font-size: 1.25rem; font-weight: 900; color: var(--yellow); }
+.turn-num {
+  width: 26px; height: 26px; flex: none; display: grid; place-items: center; border-radius: 50%;
+  background: #0a0a0d; color: var(--yellow); font-weight: 900; font-size: .85rem; border: 2px solid var(--line);
+}
+.order-ctl { display: flex; gap: 6px; }
+.order-ctl .mini-btn { font-size: .8rem; }
+
+/* ---- Balderdash companion ---- */
+
+textarea {
+  width: 100%; font: inherit; font-weight: 700; font-size: 1.05rem; line-height: 1.35; resize: vertical;
+  padding: 14px 16px; border-radius: 14px; border: 3px solid var(--ink);
+  background: var(--panel-2); color: var(--text); outline: none; box-shadow: inset 0 3px 0 rgba(0,0,0,.35);
+}
+textarea:focus { border-color: var(--yellow); }
+textarea::placeholder { color: #5d5f6e; }
+.bd-list { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; font-weight: 500; }
+.bd-list strong { color: var(--yellow); }
+.bd-cats { display: flex; flex-wrap: wrap; gap: 14px 10px; padding: 4px 0 6px; }
+.bd-cats .chip-btn { min-height: 42px; padding: 8px 12px; font-size: .78rem; }
+.prompt-card.bd-card { gap: 10px; min-height: 0; }
+.prompt-card.bd-card .eyebrow { color: #b9a6f0; }
+.prompt-card.bd-card p { font-size: clamp(1.6rem, 7vw, 2.4rem); }
+.prompt-card.bd-card.small p { font-size: 1.35rem; }
+.bd-instr { color: var(--yellow); font-weight: 800; }
+.bd-real { border-color: #3a3010; background: #1d1809; gap: 6px; }
+.bd-real .eyebrow { color: var(--yellow); }
+.bd-real p { font-weight: 700; white-space: pre-line; }
+.bd-text { white-space: normal; font-weight: 700; }
+.answer-card.bd-entry { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.answer-card.bd-entry .who { flex-basis: 100%; }
+.answer-card.bd-entry.mine { opacity: .6; }
+.bd-num {
+  flex: none; width: 30px; height: 30px; display: inline-grid; place-items: center; border-radius: 50%;
+  background: var(--prompt); color: #fff; font-size: .9rem; font-weight: 900;
+}
+.bd-item-line { font-size: .85rem; font-weight: 700; color: #6c6c7a; }
+.bd-item-line b { color: var(--card-ink); }
+.bd-moves .name { white-space: normal; }
+.bd-why { display: block; font-size: .78rem; font-weight: 600; color: var(--muted); }
+.bd-spaces { font-weight: 900; font-size: 1.5rem; color: var(--yellow); min-width: 2.5ch; text-align: right; font-variant-numeric: tabular-nums; }
+.entry .eyebrow { color: #6c6c7a; }
+html[data-layout="big"] .prompt-card.bd-card { min-height: 0; gap: 12px; }
+html[data-layout="big"] .prompt-card.bd-card p { font-size: 2.4rem; }
+html[data-layout="big"] .prompt-card.bd-card.small p { font-size: 1.7rem; }

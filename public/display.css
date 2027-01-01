@@ -161,3 +161,12 @@ html.display[data-layout="phone"] .d-result .answer-card { font-size: 1.25rem; }
 
 /* In the phone layout the page scrolls, so panels keep their natural height. */
 html.display[data-layout="phone"] .d-panel { flex: none; min-height: auto; }
+
+/* ---- Balderdash companion ---- */
+.display .prompt-card.bd-card p { font-size: 2.6rem; }
+.display .prompt-card.bd-card.small p { font-size: 1.7rem; }
+.d-players .turn-num { width: 1.5rem; height: 1.5rem; font-size: .75rem; flex: none; }
+.d-why { display: block; font-size: .75rem; font-weight: 600; color: var(--muted); white-space: normal; }
+.bd-vote-list { grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); }
+.bd-vote-list .d-answer .txt { font-size: 1.2rem; display: flex; gap: .6rem; align-items: baseline; }
+.display .d-rounds b { color: var(--yellow); }

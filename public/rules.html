@@ -24,7 +24,11 @@
     // Optional ?points=&hand= let the pop-over's "open in new tab" link carry the room's settings.
     const q = new URLSearchParams(location.search);
     const num = (k) => (/^\d{1,2}$/.test(q.get(k) || '') ? Number(q.get(k)) : undefined);
-    document.getElementById('rules').innerHTML = HotTakeRules.html({ pointsToWin: num('points'), handSize: num('hand') });
+    const bd = q.get('game') === 'balderdash';
+    if (bd) document.querySelector('.stage-head h1').textContent = 'Balderdash companion';
+    document.getElementById('rules').innerHTML = bd
+      ? HotTakeRules.balderdash()
+      : HotTakeRules.html({ pointsToWin: num('points'), handSize: num('hand') });
   </script>
 </body>
 </html>

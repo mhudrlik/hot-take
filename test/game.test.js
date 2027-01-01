@@ -402,3 +402,21 @@ test('display view never shows answers before the judge picks', () => {
   assert.ok(last.submissions.every((s) => s.playerName && s.playerId));
   assert.ok(!JSON.stringify(view).includes('"hand"'), 'never includes anyone\'s hand');
 });
+
+test('host sets the turn order in the lobby; the first player judges first', () => {
+  const { room, host, players } = setup(4);
+  const [a, b, c, d] = players;
+  assert.throws(() => room.setOrder(b.id, [d.id, c.id, b.id, a.id]), /host/);
+  assert.throws(() => room.setOrder(host.id, [d.id, c.id, b.id]), /joined or left/);
+  assert.throws(() => room.setOrder(host.id, [d.id, d.id, b.id, a.id]), /joined or left/);
+  room.setOrder(host.id, [c.id, a.id, d.id, b.id]);
+  assert.deepEqual(room.viewFor(a.id).players.map((p) => p.id), [c.id, a.id, d.id, b.id]);
+  assert.equal(room.hostId, host.id, 'reordering does not change the host');
+  room.start(host.id);
+  assert.equal(room.judgeId, c.id);
+  playAll(room);
+  room.pickWinner(room.judgeId, room.submissions[0].id);
+  room.nextRound(host.id);
+  assert.equal(room.judgeId, a.id, 'then down the list');
+  assert.throws(() => room.setOrder(host.id, [a.id, b.id, c.id, d.id]), /before the game starts/);
+});

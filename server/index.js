@@ -194,11 +194,12 @@ function createServer({ decks = loadDecks(DECKS_DIR), graceMs = DISCONNECT_GRACE
   }
 
   io.on('connection', (socket) => {
-    socket.on('create', handler(({ name }) => {
+    socket.on('create', handler(({ name, mode }) => {
       if (rooms.size >= MAX_ROOMS) throw new GameError('The server is full. Try again later.');
       unbind(socket, { remove: true });
       const room = new Room(newCode(), decks);
       const player = room.join(name);
+      if (mode) room.updateSettings(player.id, { mode });
       rooms.set(room.code, room);
       bind(socket, room, player);
       broadcast(room);
@@ -253,6 +254,14 @@ function createServer({ decks = loadDecks(DECKS_DIR), graceMs = DISCONNECT_GRACE
       skip: (room, id) => room.skipRound(id),
       trade: (room, id) => room.tradeHand(id),
       mulligan: (room, id) => room.mulligan(id),
+      order: (room, id, p) => room.setOrder(id, p.playerIds),
+      // Balderdash companion
+      bdCard: (room, id, p) => room.bdSetCard(id, p),
+      bdBluff: (room, id, p) => room.bdSubmitBluff(id, p.text),
+      bdCloseWriting: (room, id) => room.bdCloseWriting(id),
+      bdStartVoting: (room, id, p) => room.bdStartVoting(id, p.closeIds),
+      bdVote: (room, id, p) => room.bdVote(id, p.entryId),
+      bdReveal: (room, id) => room.bdRevealNow(id),
       kick: (room, id, p) => {
         const target = sockets.get(p.playerId);
         room.kick(id, p.playerId);
