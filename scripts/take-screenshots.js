@@ -3,7 +3,7 @@
 
 /**
  * Regenerates the README images in docs/screenshots/: a scripted four-phone game on the default
- * deck, the lobby deck picker, and the three-phone banner.
+ * deck, the lobby deck picker, a Balderdash companion round (bd-*.png), and the three-phone banner.
  *
  *   npm run screenshots
  *
@@ -30,7 +30,7 @@ const TV = { viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 }; //
 const MAX_GAMES = 120;
 const PLAYERS = ['Ana', 'Ben', 'Cy', 'Dee'];
 
-const CRUDE = /\b(butt\w*|pee\w*|pis+\w*|poo\w*|fart\w*|vomit\w*|barf\w*|puk\w+|turd\w*|booger\w*|diarrh\w*|toilet\w*|potty|naked|nud\w+|bod(y|ies)|sex\w*|boob\w*|wiener\w*|crotch\w*|armpit\w*|snot\w*|underwear|undies|pants|dead|die\w*|kill\w*|murder\w*|blood\w*|bras?|nipple\w*|gross\w*|sweat\w*|smell\w*|stink\w*|burp\w*|spit\w*|lick\w*|naughty|boot(y|ies)|bum\w*|jesus|god\w*|church\w*|satan\w*|hell|balls?|nuts|war|crimes?|weapon\w*|drunk\w*|beer|wine|bleed\w*|period\w*|tampon\w*|pms)\b/i;
+const CRUDE = /\b(butt\w*|pee\w*|pis+\w*|poo\w*|fart\w*|vomit\w*|barf\w*|puk\w+|turd\w*|booger\w*|diarrh\w*|toilet\w*|potty|naked|nud\w+|bod(y|ies)|sex\w*|boob\w*|wiener\w*|crotch\w*|armpit\w*|snot\w*|underwear|undies|pants|dead|die\w*|kill\w*|murder\w*|blood\w*|bras?|nipple\w*|gross\w*|sweat\w*|smell\w*|stink\w*|burp\w*|spit\w*|lick\w*|naughty|boot(y|ies)|bum\w*|jesus|god\w*|church\w*|satan\w*|hell|balls?|nuts|war|crimes?|weapon\w*|drunk\w*|beer|wine|bleed\w*|period\w*|tampon\w*|pms|covid\w*|pandemic\w*)\b/i;
 const clean = (text) => !CRUDE.test(text);
 
 class Retry extends Error {}
@@ -54,12 +54,15 @@ async function openPhones(browser, errors) {
   return pages;
 }
 
-/** Host creates a room; everyone else joins it. Returns the room code. */
-async function fillRoom(url, pages) {
+/** Host creates a room for `mode` (hottake | balderdash); everyone else joins it. Returns the room code. */
+async function fillRoom(url, pages, { mode = 'hottake', onPicker } = {}) {
   const [host, ...guests] = pages;
   await host.goto(url);
   await host.fill('#name', PLAYERS[0]);
-  await host.click('[data-act=create]');
+  await host.click('[data-act=pick-game]');
+  await host.waitForSelector('.sheet .game-opt');
+  if (onPicker) await onPicker(host);
+  await host.click(`[data-act=create][data-mode=${mode}]`);
   await host.waitForSelector('.bigcode');
   const code = (await host.textContent('.bigcode')).trim();
   for (const [i, page] of guests.entries()) {
@@ -191,6 +194,79 @@ async function deckSettings(browser, url, dir) {
   if (errors.length) throw new Error(`Page errors: ${errors.join('; ')}`);
 }
 
+/**
+ * A Balderdash companion round on an invented card: game picker, turn order, the Dasher's screens,
+ * writing, voting and the reveal, plus the 1080p TV during voting and at the reveal.
+ */
+async function balderdash(browser, url, dir) {
+  const errors = [];
+  const shot = shooter(dir);
+  const pages = await openPhones(browser, errors);
+  const [host] = pages;
+  const code = await fillRoom(url, pages, { mode: 'balderdash', onPicker: (p) => shot(p, 'bd-pick-game') });
+  const tv = await (await browser.newContext(TV)).newPage();
+  tv.on('pageerror', (e) => errors.push(`TV: ${e.message}`));
+  await tv.goto(`${url}/display?room=${code}`);
+  await tv.waitForSelector('.d-lobby');
+
+  // Put Cy first in the turn order, so Cy is the first Dasher.
+  for (let i = 0; i < 2; i++) {
+    await host.locator('.players li', { hasText: 'Cy' }).locator('[data-act=order-move][data-delta="-1"]').click();
+    await host.waitForTimeout(300);
+  }
+  await host.waitForFunction(() => document.querySelector('.screen-lobby .players li .name')?.textContent.startsWith('Cy'));
+  await host.$eval('.screen-lobby .players', (el) => el.closest('.panel').scrollIntoView({ block: 'start' }));
+  await shot(host, 'bd-lobby');
+  await host.click('[data-act=start]');
+
+  const [ana, ben, dasher, dee] = pages;
+  await dasher.waitForSelector('#bd-item');
+  await dasher.click('[data-act=bd-cat][data-id=words]');
+  await dasher.fill('#bd-item', 'Quibbleshank');
+  await dasher.fill('#bd-answer', 'The bent handle of an old water pump.');
+  await dasher.$eval('#bd-answer', (el) => el.blur());
+  await dasher.$eval('.bd-form', (el) => el.scrollIntoView({ block: 'end' })); // both filled-in fields in view
+  await shot(dasher, 'bd-card');
+  await dasher.click('[data-act=bd-card]');
+
+  const fakes = [
+    [ana, 'A lawyer who argues over tiny details.'],
+    [dee, 'A curved handle on an old pump.'],
+    [ben, 'A Victorian dance where partners swap hats.'],
+  ];
+  for (const [page, text] of fakes) {
+    await page.waitForSelector('#bd-bluff');
+    await page.fill('#bd-bluff', text);
+    if (page === ben) {
+      await page.$eval('#bd-bluff', (el) => el.blur());
+      await shot(page, 'bd-write');
+    }
+    await page.click('[data-act=bd-bluff]');
+  }
+  await dasher.waitForSelector('.screen-bd-review');
+  await dasher.locator('[data-act=bd-toggle-close]', { hasText: 'curved handle' }).click();
+  await dasher.waitForSelector('.deck-opt.on');
+  await shot(dasher, 'bd-review');
+  await dasher.click('[data-act=bd-start-voting]');
+
+  await ana.waitForSelector('[data-act=bd-pick]');
+  await ana.locator('[data-act=bd-pick]', { hasText: 'bent handle' }).click();
+  await ana.$eval('.bd-entry.selected', (el) => el.scrollIntoView({ block: 'end' })); // the pick sits above the vote button
+  await shot(ana, 'bd-vote');
+  await tv.waitForSelector('.bd-vote-list');
+  await shot(tv, 'display-bd-voting');
+  await ana.click('[data-act=bd-vote]');
+  await ben.locator('[data-act=bd-pick]', { hasText: 'tiny details' }).click();
+  await ben.click('[data-act=bd-vote]');
+
+  await ana.waitForSelector('.screen-bd-reveal');
+  await ana.$eval('.stage', (s) => { s.scrollTop = 0; });
+  await shot(ana, 'bd-reveal');
+  await tv.waitForSelector('.d-result');
+  await shot(tv, 'display-bd-reveal');
+  if (errors.length) throw new Error(`Page errors: ${errors.join('; ')}`);
+}
+
 /** Three phones (lobby, picking a card, round result) on a dark background. */
 async function banner(browser, dir) {
   const img = (name) => `data:image/png;base64,${fs.readFileSync(path.join(dir, `${name}.png`)).toString('base64')}`;
@@ -230,6 +306,8 @@ async function banner(browser, dir) {
       }
     }
     await deckSettings(browser, url, tmp);
+    for (const ctx of browser.contexts()) await ctx.close();
+    await balderdash(browser, url, tmp);
     await banner(browser, tmp);
 
     fs.mkdirSync(OUT_DIR, { recursive: true });

@@ -325,9 +325,7 @@
         const c = bd.categories[bd.category];
         return `${head('The real answer')}
           <div class="d-result">
-            <div class="answer-card winner"><span class="crown">Real answer</span>
-              <span class="bd-item-line">${esc(c.item)}: <b>${esc(bd.item)}</b></span><br>${esc(real.text)}
-              <span class="who">${real.voters.length ? `Found by ${real.voters.map(esc).join(', ')}` : 'Nobody found it'}</span></div>
+            <div class="answer-card winner"><span class="crown">Real answer</span><span class="bd-item-line">${esc(c.item)}: <b>${esc(bd.item)}</b></span><br>${esc(real.text)}<span class="who">${real.voters.length ? `Found by ${real.voters.map(esc).join(', ')}` : 'Nobody found it'}</span></div>
             ${bd.closeNames.length ? `<div class="notice">${bd.closeNames.map(esc).join(', ')} matched the real answer: +${bd.scoring.closeEnough}</div>` : ''}
             ${fakes.length ? `<div class="d-answers">${fakes.map((e) => `
               <div class="d-answer"><span class="txt">${esc(e.text)}</span>

@@ -720,9 +720,7 @@
     return {
       body: `
         ${stageHead(roundEyebrow(), 'The real answer')}
-        <div class="answer-card winner"><span class="crown">Real answer</span>
-          <span class="bd-item-line">${esc(bdCat().item)}: <b>${esc(state.bd.item)}</b></span><br>${esc(real.text)}
-          <span class="who">${real.voters.length ? `Found by ${real.voters.map(esc).join(', ')}` : 'Nobody found it'}</span></div>
+        <div class="answer-card winner"><span class="crown">Real answer</span><span class="bd-item-line">${esc(bdCat().item)}: <b>${esc(state.bd.item)}</b></span><br>${esc(real.text)}<span class="who">${real.voters.length ? `Found by ${real.voters.map(esc).join(', ')}` : 'Nobody found it'}</span></div>
         ${closeNames.length ? `<div class="notice">${closeNames.map(esc).join(', ')} matched the real answer: +${state.bd.scoring.closeEnough}</div>` : ''}
         <section class="panel bd-moves">
           <div class="panel-head"><h2>Move your pawns</h2><span class="muted small">Spaces this round</span></div>

@@ -229,6 +229,43 @@ A second game mode for playing the board game **Balderdash** with phones instead
 box: the app has no Balderdash cards and doesn't keep score. Scores stay on your board; the app tells everyone how
 far to move.
 
+<table>
+  <tr>
+    <td width="33%"><img src="docs/screenshots/bd-pick-game.png" alt="Pick a game: Hot Take or Balderdash companion"></td>
+    <td width="33%"><img src="docs/screenshots/bd-lobby.png" alt="Lobby with numbered turn order, up/down arrows and Shuffle order"></td>
+    <td width="33%"><img src="docs/screenshots/bd-card.png" alt="The Dasher picks a category and types the word and its real definition"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Pick a game</b> when you start a room.</td>
+    <td align="center"><b>Turn order.</b> The host sets who is Dasher first.</td>
+    <td align="center"><b>The Dasher</b> types in the card. Only they see the real answer.</td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/bd-write.png" alt="A player writes a fake definition"></td>
+    <td><img src="docs/screenshots/bd-review.png" alt="The Dasher ticks a fake that matches the real definition"></td>
+    <td><img src="docs/screenshots/bd-vote.png" alt="A player votes for the answer they think is real"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Everyone else</b> writes a fake answer.</td>
+    <td align="center"><b>The Dasher checks</b> for answers that match the real one.</td>
+    <td align="center"><b>Vote</b> after the Dasher reads them out.</td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <td width="33%"><img src="docs/screenshots/bd-reveal.png" alt="Reveal: the real answer and how many spaces each player moves"></td>
+    <td width="67%"><img src="docs/screenshots/display-bd-voting.png" alt="TV display during voting: turn order and the numbered answers">
+      <img src="docs/screenshots/display-bd-reveal.png" alt="TV display at the reveal: spaces to move, the real answer and who wrote each fake"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>The reveal</b> says how far to move your pawns.</td>
+    <td align="center"><b>On the TV:</b> the answers during voting, then the moves and who fooled whom.</td>
+  </tr>
+</table>
+
+<sub>The card shown is made up for these screenshots; the companion ships with no Balderdash cards.</sub>
+
 Start it from **Start a new game → Balderdash companion**, or switch an existing lobby from the ☰ menu. Each round:
 
 1. The **Dasher** (it rotates down the turn order) draws a card, picks its category (Weird Words, Peculiar People,
