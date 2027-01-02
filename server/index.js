@@ -259,7 +259,7 @@ function createServer({ decks = loadDecks(DECKS_DIR), graceMs = DISCONNECT_GRACE
       bdCard: (room, id, p) => room.bdSetCard(id, p),
       bdBluff: (room, id, p) => room.bdSubmitBluff(id, p.text),
       bdCloseWriting: (room, id) => room.bdCloseWriting(id),
-      bdStartVoting: (room, id, p) => room.bdStartVoting(id, p.closeIds),
+      bdStartVoting: (room, id, p) => room.bdStartVoting(id, p.closeIds, p.groups),
       bdVote: (room, id, p) => room.bdVote(id, p.entryId),
       bdReveal: (room, id) => room.bdRevealNow(id),
       kick: (room, id, p) => {

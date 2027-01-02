@@ -19,6 +19,7 @@
     roundKey: null, cards: [], entry: null, sheet: null, busy: false, invite: null,
     rulesTab: null, // 'hottake' | 'balderdash' (defaults to the room's game)
     bdCat: 'words', bdPick: null, bdClose: null, // Balderdash: Dasher's category, my vote, Dasher's matches
+    bdGroups: [], bdMergeFrom: null, // Dasher's "Same as…" groups [{ ids, readId }] and the answer being merged
   };
 
   function setSession(value) {
@@ -134,6 +135,8 @@
       ui.entry = null;
       ui.bdPick = null;
       ui.bdClose = null;
+      ui.bdGroups = [];
+      ui.bdMergeFrom = null;
       // Nudge the judge when it's their move.
       if (next.phase === 'judging' && next.judgeId === next.you?.id) buzz([80, 60, 80]);
       else if (next.phase === 'submitting' && prev?.phase !== 'submitting') buzz(60);
@@ -543,6 +546,31 @@
   const bdCat = () => state.bd.categories[state.bd.category] || state.bd.categories.words;
   const dasherName = () => nameOf(state.judgeId);
 
+  /** Takes an answer out of its "Same as…" group; a group left with one answer dissolves. */
+  function bdUngroup(id) {
+    const g = ui.bdGroups.find((x) => x.ids.includes(id));
+    if (!g) return;
+    g.ids = g.ids.filter((x) => x !== id);
+    if (g.readId === id) g.readId = g.ids[0];
+    if (g.ids.length < 2) ui.bdGroups = ui.bdGroups.filter((x) => x !== g);
+  }
+
+  /** Puts answer `from` in the same group as answer `into` (the target's wording stays the one read out). */
+  function bdMerge(from, into) {
+    if (!from || !into || from === into) return;
+    const close = bdCloseSet();
+    const matched = close.has(from) || close.has(into);
+    bdUngroup(from);
+    let g = ui.bdGroups.find((x) => x.ids.includes(into));
+    if (!g) {
+      g = { ids: [into], readId: into };
+      ui.bdGroups.push(g);
+    }
+    g.ids.push(from);
+    // Merged answers said the same thing, so they match the real answer together or not at all.
+    for (const x of g.ids) matched ? close.add(x) : close.delete(x);
+  }
+
   function bdCloseSet() {
     if (!ui.bdClose) ui.bdClose = new Set((state.bd.review || []).filter((r) => r.close).map((r) => r.id));
     return ui.bdClose;
@@ -649,24 +677,77 @@
       };
     }
     const close = bdCloseSet();
-    const rows = state.bd.review.map((r) => {
-      const on = close.has(r.id);
+    const merging = ui.bdMergeFrom;
+    const byId = new Map(state.bd.review.map((r) => [r.id, r]));
+    const groupOf = (id) => ui.bdGroups.find((g) => g.ids.includes(id));
+    const plus = state.bd.scoring.closeEnough;
+
+    // One unit per group (at its first answer's place) or per ungrouped answer.
+    const units = [];
+    for (const r of state.bd.review) {
+      const g = groupOf(r.id);
+      if (!g) units.push({ ids: [r.id] });
+      else if (!units.some((u) => u.group === g)) units.push({ ids: g.ids, group: g });
+    }
+
+    const tick = (ids, text, extra = '') => {
+      const on = ids.some((id) => close.has(id));
       return `
-        <button class="deck-opt${on ? ' on' : ''}" role="checkbox" aria-checked="${on}" data-act="bd-toggle-close" data-id="${esc(r.id)}">
+        <button class="bd-tick${on ? ' on' : ''}" role="checkbox" aria-checked="${on}" data-act="bd-toggle-close"
+          data-id="${esc(ids.join(' '))}"${merging ? ' disabled' : ''}>
           <span class="box" aria-hidden="true">${on ? '✓' : ''}</span>
-          <span class="deck-info"><span class="deck-name bd-text">${esc(r.text)}</span>
-            ${on ? `<span class="deck-desc">Matches the real answer: +${state.bd.scoring.closeEnough}, not read out</span>` : ''}</span>
+          <span class="deck-info"><span class="deck-name bd-text">${text}</span>
+            ${on ? `<span class="deck-desc">Matches the real answer: +${plus}, not read out</span>` : extra}</span>
         </button>`;
+    };
+    const mergeButtons = (id, unitIds) => {
+      if (merging === id) {
+        return `<div class="bd-actions"><span class="muted small">Now tap <b>Same as this</b> on the answer it matches.</span>
+          <button class="text-link" data-act="bd-merge-cancel">Cancel</button></div>`;
+      }
+      if (merging && !unitIds.includes(merging)) {
+        return `<div class="bd-actions"><button class="btn yellow small-btn" data-act="bd-merge-into" data-id="${esc(id)}">Same as this</button></div>`;
+      }
+      return merging ? '' : `<div class="bd-actions"><button class="text-link" data-act="bd-merge-start" data-id="${esc(id)}">Same as…</button></div>`;
+    };
+
+    const rows = units.map((u) => {
+      if (!u.group) {
+        const r = byId.get(u.ids[0]);
+        return `<div class="bd-review-row${merging === r.id ? ' merging' : ''}">${tick(u.ids, esc(r.text))}${mergeButtons(r.id, u.ids)}</div>`;
+      }
+      const g = u.group;
+      const members = g.ids.filter((id) => byId.has(id)).map((id) => {
+        const reading = g.readId === id;
+        return `
+          <li class="${reading ? 'reading' : ''}">
+            <span class="bd-text">${esc(byId.get(id).text)}</span>
+            ${merging ? '' : `<span class="bd-actions">
+              ${reading ? '<span class="tag green">Read out</span>'
+    : `<button class="text-link" data-act="bd-read" data-id="${esc(id)}">Read this one</button>`}
+              <button class="text-link" data-act="bd-split" data-id="${esc(id)}">Split off</button></span>`}
+          </li>`;
+      }).join('');
+      return `
+        <div class="bd-review-row bd-group">
+          ${tick(g.ids, `Same answer · ${g.ids.length} people`, '<span class="deck-desc">Read out once; everyone here shares the votes</span>')}
+          <ul class="bd-members">${members}</ul>
+          ${merging && !g.ids.includes(merging) ? mergeButtons(g.readId, g.ids) : ''}
+        </div>`;
     }).join('');
+
+    const hint = merging
+      ? 'Pick the answer that says the same thing. They\'ll be read out once and share the votes.'
+      : `Tick any answer that says the same thing as the real one: those players move ${plus} and their answer isn't read out.
+        If two fakes say the same thing in different words, tap <b>Same as…</b> to read them out once. Names stay hidden.`;
     return {
       body: `
         ${stageHead(roundEyebrow(), 'Check the answers')}
         ${bdItemCard({ small: true })}
         ${bdRealAnswer()}
-        <p class="hint">Tick any answer that says the same thing as the real one. Those players move
-          ${state.bd.scoring.closeEnough} and their answer isn't read out. Names stay hidden until the reveal.</p>
-        <div class="deck-list">${rows}</div>`,
-      dock: dockBar(`<button class="btn yellow wide" data-act="bd-start-voting"${busyAttr()}>Read them out · start voting</button>`),
+        <p class="hint">${hint}</p>
+        <div class="bd-review">${rows}</div>`,
+      dock: dockBar(`<button class="btn yellow wide" data-act="bd-start-voting"${merging || ui.busy ? ' disabled' : ''}>Read them out · start voting</button>`),
     };
   }
 
@@ -728,7 +809,7 @@
         </section>
         ${fakes.length ? `<p class="eyebrow section">The fakes</p>
         <div class="entries">${fakes.map((e) => `
-          <div class="answer-card">${esc(e.text)}<span class="who">${e.authors.map(esc).join(' & ')} · ${voters(e.voters)}</span></div>`).join('')}</div>` : ''}`,
+          <div class="answer-card">${esc(e.text)}${e.alternates.length ? `<span class="bd-alt">Also written as: ${e.alternates.map((t) => `“${esc(t)}”`).join(', ')}</span>` : ''}<span class="who">${e.authors.map(esc).join(' & ')} · ${voters(e.voters)}</span></div>`).join('')}</div>` : ''}`,
       dock: nextIsMine
         ? dockBar(`<button class="btn yellow wide" data-act="next"${busyAttr()}>Next round</button>`)
         : dockWait(`Waiting for ${esc(dasherName())} to start the next round`),
@@ -1012,12 +1093,39 @@
       case 'bd-close-writing':
         act('bdCloseWriting');
         break;
-      case 'bd-toggle-close':
-        bdCloseSet().has(id) ? ui.bdClose.delete(id) : ui.bdClose.add(id);
+      case 'bd-toggle-close': {
+        // A group ticks or unticks as one.
+        const ids = id.split(' ');
+        const on = ids.some((x) => bdCloseSet().has(x));
+        for (const x of ids) on ? ui.bdClose.delete(x) : ui.bdClose.add(x);
+        render();
+        break;
+      }
+      case 'bd-merge-start':
+        ui.bdMergeFrom = id;
+        render();
+        break;
+      case 'bd-merge-cancel':
+        ui.bdMergeFrom = null;
+        render();
+        break;
+      case 'bd-merge-into':
+        bdMerge(ui.bdMergeFrom, id);
+        ui.bdMergeFrom = null;
+        render();
+        break;
+      case 'bd-read': {
+        const g = ui.bdGroups.find((x) => x.ids.includes(id));
+        if (g) g.readId = id;
+        render();
+        break;
+      }
+      case 'bd-split':
+        bdUngroup(id);
         render();
         break;
       case 'bd-start-voting':
-        act('bdStartVoting', { closeIds: [...bdCloseSet()] });
+        act('bdStartVoting', { closeIds: [...bdCloseSet()], groups: ui.bdGroups });
         break;
       case 'bd-pick':
         ui.bdPick = id;

@@ -557,3 +557,34 @@ textarea::placeholder { color: #5d5f6e; }
 html[data-layout="big"] .prompt-card.bd-card { min-height: 0; gap: 12px; }
 html[data-layout="big"] .prompt-card.bd-card p { font-size: 2.4rem; }
 html[data-layout="big"] .prompt-card.bd-card.small p { font-size: 1.7rem; }
+
+/* Dasher's check: tick matches, merge fakes that say the same thing */
+.bd-review { display: flex; flex-direction: column; gap: 12px; }
+.bd-review-row {
+  background: var(--panel-2); border: 3px solid var(--ink); border-radius: 16px; padding: 6px 6px 10px;
+  display: flex; flex-direction: column; gap: 4px;
+}
+.bd-review-row.merging { border-color: var(--yellow); }
+.bd-tick {
+  display: flex; align-items: flex-start; gap: 12px; width: 100%; text-align: left; padding: 8px 8px 2px;
+  background: none; border: 0; color: var(--text); font: inherit;
+}
+.bd-tick .box {
+  flex: none; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 8px;
+  border: 3px solid var(--ink); background: #0a0a0d; font-weight: 900;
+}
+.bd-tick.on .box { background: var(--yellow); color: var(--yellow-ink); }
+.bd-review-row:has(.bd-tick.on) { border-color: var(--yellow); background: #211c0c; }
+.bd-tick:disabled { opacity: 1; cursor: default; }
+.bd-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 0 8px 0 48px; }
+.bd-actions .small-btn { min-height: 40px; padding: 8px 16px; font-size: .8rem; }
+.bd-members { list-style: none; margin: 0; padding: 0 8px 0 48px; display: flex; flex-direction: column; gap: 8px; }
+.bd-members li { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border-radius: 12px; background: #0f1014; }
+.bd-members li.reading { outline: 2px solid #1f6b43; }
+.bd-members .bd-actions { padding: 0; }
+.bd-alt { display: block; margin-top: 6px; font-size: .85rem; font-weight: 600; color: #55556a; }
+.display .d-answer .bd-alt { color: var(--muted); font-size: .85rem; font-weight: 600; }
+.bd-actions .text-link {
+  background: none; border: 0; margin: 0; padding: 6px 0; min-height: 36px;
+  color: var(--yellow); font-size: .85rem; text-decoration: underline; text-underline-offset: 3px;
+}

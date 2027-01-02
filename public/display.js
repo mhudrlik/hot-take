@@ -328,7 +328,7 @@
             <div class="answer-card winner"><span class="crown">Real answer</span><span class="bd-item-line">${esc(c.item)}: <b>${esc(bd.item)}</b></span><br>${esc(real.text)}<span class="who">${real.voters.length ? `Found by ${real.voters.map(esc).join(', ')}` : 'Nobody found it'}</span></div>
             ${bd.closeNames.length ? `<div class="notice">${bd.closeNames.map(esc).join(', ')} matched the real answer: +${bd.scoring.closeEnough}</div>` : ''}
             ${fakes.length ? `<div class="d-answers">${fakes.map((e) => `
-              <div class="d-answer"><span class="txt">${esc(e.text)}</span>
+              <div class="d-answer"><span class="txt">${esc(e.text)}</span>${e.alternates.length ? `<span class="bd-alt">Also written as: ${e.alternates.map((t) => `“${esc(t)}”`).join(', ')}</span>` : ''}
                 <span class="by">${e.authors.map(esc).join(' & ')} · ${e.voters.length ? `fooled ${e.voters.map(esc).join(', ')}` : 'fooled nobody'}</span></div>`).join('')}</div>` : ''}
           </div>`;
       }

@@ -43,9 +43,9 @@ async function startServer() {
   return { url: `http://127.0.0.1:${server.address().port}`, stop: () => { io.close(); server.close(); } };
 }
 
-async function openPhones(browser, errors) {
+async function openPhones(browser, errors, names = PLAYERS) {
   const pages = [];
-  for (const name of PLAYERS) {
+  for (const name of names) {
     const page = await (await browser.newContext(PHONE)).newPage();
     page.on('pageerror', (e) => errors.push(`${name}: ${e.message}`));
     page.on('dialog', (d) => d.accept());
@@ -55,10 +55,10 @@ async function openPhones(browser, errors) {
 }
 
 /** Host creates a room for `mode` (hottake | balderdash); everyone else joins it. Returns the room code. */
-async function fillRoom(url, pages, { mode = 'hottake', onPicker } = {}) {
+async function fillRoom(url, pages, { mode = 'hottake', onPicker, names = PLAYERS } = {}) {
   const [host, ...guests] = pages;
   await host.goto(url);
-  await host.fill('#name', PLAYERS[0]);
+  await host.fill('#name', names[0]);
   await host.click('[data-act=pick-game]');
   await host.waitForSelector('.sheet .game-opt');
   if (onPicker) await onPicker(host);
@@ -67,7 +67,7 @@ async function fillRoom(url, pages, { mode = 'hottake', onPicker } = {}) {
   const code = (await host.textContent('.bigcode')).trim();
   for (const [i, page] of guests.entries()) {
     await page.goto(`${url}/?room=${code}`);
-    await page.fill('#name', PLAYERS[i + 1]);
+    await page.fill('#name', names[i + 1]);
     await page.click('[data-act=join]');
     await page.waitForSelector('.bigcode');
   }
@@ -201,9 +201,10 @@ async function deckSettings(browser, url, dir) {
 async function balderdash(browser, url, dir) {
   const errors = [];
   const shot = shooter(dir);
-  const pages = await openPhones(browser, errors);
+  const names = [...PLAYERS, 'Eli']; // five players: two fakes to merge, and still some real votes
+  const pages = await openPhones(browser, errors, names);
   const [host] = pages;
-  const code = await fillRoom(url, pages, { mode: 'balderdash', onPicker: (p) => shot(p, 'bd-pick-game') });
+  const code = await fillRoom(url, pages, { mode: 'balderdash', names, onPicker: (p) => shot(p, 'bd-pick-game') });
   const tv = await (await browser.newContext(TV)).newPage();
   tv.on('pageerror', (e) => errors.push(`TV: ${e.message}`));
   await tv.goto(`${url}/display?room=${code}`);
@@ -219,7 +220,7 @@ async function balderdash(browser, url, dir) {
   await shot(host, 'bd-lobby');
   await host.click('[data-act=start]');
 
-  const [ana, ben, dasher, dee] = pages;
+  const [ana, ben, dasher, dee, eli] = pages;
   await dasher.waitForSelector('#bd-item');
   await dasher.click('[data-act=bd-cat][data-id=words]');
   await dasher.fill('#bd-item', 'Quibbleshank');
@@ -233,6 +234,7 @@ async function balderdash(browser, url, dir) {
     [ana, 'A lawyer who argues over tiny details.'],
     [dee, 'A curved handle on an old pump.'],
     [ben, 'A Victorian dance where partners swap hats.'],
+    [eli, 'An old-fashioned dance where people trade hats'],
   ];
   for (const [page, text] of fakes) {
     await page.waitForSelector('#bd-bluff');
@@ -244,23 +246,30 @@ async function balderdash(browser, url, dir) {
     await page.click('[data-act=bd-bluff]');
   }
   await dasher.waitForSelector('.screen-bd-review');
+  // Ben's and Eli's fakes say the same thing: merge them so they're read out once.
+  await dasher.locator('.bd-review-row', { hasText: 'old-fashioned dance' }).locator('[data-act=bd-merge-start]').click();
+  await dasher.locator('.bd-review-row', { hasText: 'Victorian dance' }).locator('[data-act=bd-merge-into]').click();
+  await dasher.waitForSelector('.bd-group');
   await dasher.locator('[data-act=bd-toggle-close]', { hasText: 'curved handle' }).click();
-  await dasher.waitForSelector('.deck-opt.on');
+  await dasher.waitForSelector('.bd-tick.on');
+  await dasher.$eval('.bd-review', (el) => el.scrollIntoView({ block: 'end' }));
   await shot(dasher, 'bd-review');
   await dasher.click('[data-act=bd-start-voting]');
 
   await ana.waitForSelector('[data-act=bd-pick]');
-  await ana.locator('[data-act=bd-pick]', { hasText: 'bent handle' }).click();
+  await ana.locator('[data-act=bd-pick]', { hasText: 'Victorian dance' }).click();
   await ana.$eval('.bd-entry.selected', (el) => el.scrollIntoView({ block: 'end' })); // the pick sits above the vote button
   await shot(ana, 'bd-vote');
   await tv.waitForSelector('.bd-vote-list');
   await shot(tv, 'display-bd-voting');
   await ana.click('[data-act=bd-vote]');
-  await ben.locator('[data-act=bd-pick]', { hasText: 'tiny details' }).click();
+  await ben.locator('[data-act=bd-pick]', { hasText: 'bent handle' }).click();
   await ben.click('[data-act=bd-vote]');
+  await eli.locator('[data-act=bd-pick]', { hasText: 'tiny details' }).click();
+  await eli.click('[data-act=bd-vote]');
 
   await ana.waitForSelector('.screen-bd-reveal');
-  await ana.$eval('.stage', (s) => { s.scrollTop = 0; });
+  await ana.$eval('.bd-moves', (el) => el.scrollIntoView({ block: 'start' }));
   await shot(ana, 'bd-reveal');
   await tv.waitForSelector('.d-result');
   await shot(tv, 'display-bd-reveal');

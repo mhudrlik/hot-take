@@ -16,7 +16,8 @@ window.HotTakeRules = {
             or Laughable Laws) and types in the item and the real answer. Only the Dasher can see the real answer.</li>
         <li>Everyone else writes a fake answer that sounds real. You can change it until the Dasher moves on.</li>
         <li>The Dasher checks the answers. Any that say the same thing as the real answer score 3 and aren't read out.
-            Names stay hidden.</li>
+            Fakes that say the same thing as each other can be merged with <strong>Same as…</strong>: they're read out
+            once and everyone who wrote them shares the votes. Names stay hidden.</li>
         <li>The Dasher reads all the answers aloud, the real one mixed in, in the order shown. Everyone else votes on their
             phone for the one they think is real. You can't vote for your own.</li>
         <li>The reveal shows the real answer, who wrote each fake, who voted for what, and how far everyone moves.</li>

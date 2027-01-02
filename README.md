@@ -242,12 +242,12 @@ far to move.
   </tr>
   <tr>
     <td><img src="docs/screenshots/bd-write.png" alt="A player writes a fake definition"></td>
-    <td><img src="docs/screenshots/bd-review.png" alt="The Dasher ticks a fake that matches the real definition"></td>
+    <td><img src="docs/screenshots/bd-review.png" alt="The Dasher ticks a fake that matches the real definition and merges two fakes that say the same thing"></td>
     <td><img src="docs/screenshots/bd-vote.png" alt="A player votes for the answer they think is real"></td>
   </tr>
   <tr>
     <td align="center"><b>Everyone else</b> writes a fake answer.</td>
-    <td align="center"><b>The Dasher checks</b> for answers that match the real one.</td>
+    <td align="center"><b>The Dasher checks</b> for matches and merges fakes that say the same thing.</td>
     <td align="center"><b>Vote</b> after the Dasher reads them out.</td>
   </tr>
 </table>
@@ -274,7 +274,9 @@ Start it from **Start a new game → Balderdash companion**, or switch an existi
 2. Everyone else writes a fake answer on their phone. They can change it until the Dasher moves on, and the Dasher
    can close writing early if someone's phone has gone quiet.
 3. The Dasher checks the answers, anonymously, and ticks any that match the real one. Exact copies are ticked
-   automatically. Identical fakes are merged and read out once.
+   automatically. If two or more fakes say the same thing in different words, the Dasher taps **Same as…** to merge
+   them: the group is read out once (the Dasher picks which wording), everyone in it shares the votes, and the reveal
+   shows the other wordings. Identical fakes are merged automatically.
 4. The Dasher reads all the answers aloud in the order shown, with the real one mixed in. Everyone else votes on
    their phone. You can't vote for your own answer.
 5. The reveal shows the real answer, who wrote each fake, who fell for what, and the spaces to move:

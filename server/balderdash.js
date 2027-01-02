@@ -136,20 +136,55 @@ function install(Room, GameError) {
       return [...this.bd.bluffs.values()].map(({ id, text }) => ({ id, text, close: same(text, this.bd.answer) }));
     },
 
-    bdStartVoting(byId, closeIds = []) {
+    /**
+     * Cleans the Dasher's "Same as…" groups: [{ ids: [bluffId, ...], readId }]. Unknown ids (e.g. the
+     * writer left) are dropped, an answer can only be in one group, and groups need two answers.
+     * Returns a Map of bluffId -> { ids: Set, readId }.
+     */
+    bdCleanGroups(groups) {
+      const known = new Set([...this.bd.bluffs.values()].map((b) => b.id));
+      const byBluff = new Map();
+      for (const g of Array.isArray(groups) ? groups : []) {
+        const ids = [...new Set(Array.isArray(g?.ids) ? g.ids : [])].filter((id) => known.has(id) && !byBluff.has(id));
+        if (ids.length < 2) continue;
+        const group = { ids: new Set(ids), readId: ids.includes(g.readId) ? g.readId : ids[0] };
+        for (const id of ids) byBluff.set(id, group);
+      }
+      return byBluff;
+    },
+
+    bdStartVoting(byId, closeIds = [], groups = []) {
       this.requireDasher(byId);
       if (this.phase !== 'bd-review') throw new GameError('It is not time to vote.');
       const ids = new Set(Array.isArray(closeIds) ? closeIds : []);
-      this.bd.close = new Set(
-        [...this.bd.bluffs.entries()].filter(([, b]) => ids.has(b.id) || same(b.text, this.bd.answer)).map(([pid]) => pid),
-      );
-      // Identical fakes are read out once and credited to everyone who wrote them.
-      const entries = [{ id: randomUUID(), text: this.bd.answer, real: true, authors: [] }];
-      for (const [pid, { text }] of this.bd.bluffs) {
+      const grouped = this.bdCleanGroups(groups);
+      const matches = (b) => ids.has(b.id) || same(b.text, this.bd.answer);
+      // Answers merged together said the same thing: if one of them matches the real answer, they all do.
+      const closeBluffs = new Set();
+      for (const b of this.bd.bluffs.values()) {
+        if (!matches(b)) continue;
+        closeBluffs.add(b.id);
+        for (const other of grouped.get(b.id)?.ids || []) closeBluffs.add(other);
+      }
+      this.bd.close = new Set([...this.bd.bluffs.entries()].filter(([, b]) => closeBluffs.has(b.id)).map(([pid]) => pid));
+
+      // Each group is read out once, in the wording the Dasher chose, and credited to everyone in it.
+      // Identical fakes are merged the same way without the Dasher having to.
+      const entries = [{ id: randomUUID(), text: this.bd.answer, real: true, authors: [], alternates: [] }];
+      const groupEntry = new Map(); // group -> entry
+      for (const [pid, b] of this.bd.bluffs) {
         if (this.bd.close.has(pid)) continue;
-        const twin = entries.find((e) => !e.real && same(e.text, text));
-        if (twin) twin.authors.push(pid);
-        else entries.push({ id: randomUUID(), text, real: false, authors: [pid] });
+        const group = grouped.get(b.id);
+        let entry = group ? groupEntry.get(group) : null;
+        if (!entry) entry = entries.find((e) => !e.real && same(e.text, b.text));
+        if (!entry) {
+          const readText = group ? [...this.bd.bluffs.values()].find((x) => x.id === group.readId).text : b.text;
+          entry = { id: randomUUID(), text: readText, real: false, authors: [], alternates: [] };
+          entries.push(entry);
+        }
+        if (group) groupEntry.set(group, entry);
+        entry.authors.push(pid);
+        if (!same(b.text, entry.text) && !entry.alternates.some((t) => same(t, b.text))) entry.alternates.push(b.text);
       }
       this.bd.entries = shuffle(entries);
       this.bd.votes = new Map();
@@ -304,6 +339,7 @@ function install(Room, GameError) {
             text: e.text,
             real: e.real,
             authors: e.authors.map(name),
+            alternates: e.alternates || [],
             voters: [...this.bd.votes].filter(([, v]) => v === e.id).map(([voter]) => name(voter)),
           }
           : { id: e.id, text: e.text, mine: e.authors.includes(playerId) })) : null,

@@ -252,3 +252,71 @@ test('the host-set order decides who is Dasher first', () => {
   room.skipRound(a.id);
   assert.equal(room.judgeId, c.id);
 });
+
+test('the Dasher merges fakes that say the same thing in different words', () => {
+  const { room, dasher, others } = setup(5);
+  const [a, b, c, d] = others;
+  room.bdSubmitBluff(a.id, 'A small hat.');
+  room.bdSubmitBluff(b.id, 'A tiny hat');
+  room.bdSubmitBluff(c.id, 'a little cap');
+  room.bdSubmitBluff(d.id, 'A garden gnome.');
+  const review = room.viewFor(dasher.id).bd.review;
+  const idOf = (text) => review.find((r) => r.text === text).id;
+  const hats = [idOf('A small hat.'), idOf('A tiny hat'), idOf('a little cap')];
+  room.bdStartVoting(dasher.id, [], [{ ids: hats, readId: idOf('A tiny hat') }]);
+
+  assert.equal(room.bd.entries.length, 3, 'real + one hat entry + gnome');
+  const hat = room.bd.entries.find((e) => e.text === 'A tiny hat');
+  assert.deepEqual(hat.authors.sort(), [a.id, b.id, c.id].sort());
+  assert.ok(!room.viewFor(d.id).bd.entries.some((e) => e.text === 'A small hat.'), 'only the chosen wording is read out');
+  assert.ok(room.viewFor(a.id).bd.entries.find((e) => e.id === hat.id).mine, 'each author sees the merged entry as theirs');
+  assert.throws(() => room.bdVote(a.id, hat.id), /own answer/);
+
+  room.bdVote(d.id, hat.id);
+  room.bdVote(a.id, room.bd.entries.find((e) => e.text === 'A garden gnome.').id);
+  room.bdVote(b.id, room.bd.entries.find((e) => e.real).id);
+  room.bdVote(c.id, room.bd.entries.find((e) => e.text === 'A garden gnome.').id);
+  assert.equal(room.phase, 'bd-reveal');
+  assert.equal(movesOf(room, a).spaces, 1, 'every author in the group gets the vote');
+  assert.equal(movesOf(room, b).spaces, 3, '1 for the vote + 2 for finding the real answer');
+  assert.equal(movesOf(room, c).spaces, 1);
+  assert.equal(movesOf(room, d).spaces, 2, 'fooled two players');
+
+  const reveal = room.displayView().bd.entries.find((e) => e.text === 'A tiny hat');
+  assert.deepEqual(reveal.authors.sort(), [a.name, b.name, c.name].sort());
+  assert.deepEqual(reveal.alternates.sort(), ['A small hat.', 'a little cap'].sort(), 'the other wordings are shown at the reveal');
+});
+
+test('merge groups: ticking one answer as matching the real one covers its whole group; bad input is ignored', () => {
+  const { room, dasher, others } = setup(5);
+  const [a, b, c, d] = others;
+  room.bdSubmitBluff(a.id, 'A flighty chatterbox.');
+  room.bdSubmitBluff(b.id, 'Someone who talks a lot and flits about.');
+  room.bdSubmitBluff(c.id, 'A hat.');
+  room.bdSubmitBluff(d.id, 'A gnome.');
+  const review = room.viewFor(dasher.id).bd.review;
+  const idOf = (text) => review.find((r) => r.text === text).id;
+  room.bdStartVoting(dasher.id, [idOf('A flighty chatterbox.')], [
+    { ids: [idOf('A flighty chatterbox.'), idOf('Someone who talks a lot and flits about.')] },
+    { ids: [idOf('A hat.'), 'not-a-real-id'] }, // one real answer left: not a group
+    { ids: [idOf('A hat.'), idOf('A flighty chatterbox.')] }, // the chatterbox is already grouped
+    'junk',
+  ]);
+  assert.ok(room.bd.close.has(a.id) && room.bd.close.has(b.id));
+  assert.equal(room.bd.entries.length, 3, 'real + hat + gnome');
+  assert.ok(room.bd.entries.some((e) => e.text === 'A hat.') && room.bd.entries.some((e) => e.text === 'A gnome.'));
+});
+
+test('a group with no chosen wording is read out in its first answer', () => {
+  const { room, dasher, others } = setup(4);
+  const [a, b, c] = others;
+  room.bdSubmitBluff(a.id, 'One way to say it.');
+  room.bdSubmitBluff(b.id, 'Another way to say it.');
+  room.bdSubmitBluff(c.id, 'Something else.');
+  const review = room.viewFor(dasher.id).bd.review;
+  const first = review.find((r) => r.text.endsWith('way to say it.'));
+  const second = review.find((r) => r.text.endsWith('way to say it.') && r !== first);
+  room.bdStartVoting(dasher.id, [], [{ ids: [first.id, second.id], readId: 'nope' }]);
+  assert.ok(room.bd.entries.some((e) => e.text === first.text));
+  assert.ok(!room.bd.entries.some((e) => e.text === second.text));
+});
